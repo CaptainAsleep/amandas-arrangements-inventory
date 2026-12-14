@@ -1,10 +1,20 @@
 import { useEffect, useState } from 'react';
 import { useInventory } from '../../data/InventoryProvider';
 import { locationName, type Product } from '../../data/model';
-import { classifyLine, deleteLine, matchLineToStock, placeFromLine, addLine, updateLine, type Placement, type ReceiptDoc } from '../../data/receiptOps';
+import {
+  classifyLine,
+  deleteLine,
+  matchLineToStock,
+  placeFromLine,
+  addLine,
+  undoLine,
+  updateLine,
+  type Placement,
+  type ReceiptDoc,
+} from '../../data/receiptOps';
 import { noteToteChange, updateLocation } from '../../data/ops';
 import { formatMoney, lineTotal, parseMoney, remainingUnits, unitCost, type LineClass, type ReceiptLine } from '../../domain/receipts';
-import { createProduct, newOpId } from '../../domain/stock';
+import { createProduct, newOpId, UndoBlocked } from '../../domain/stock';
 import { STATUSES, STATUS_LABELS, type Status } from '../../domain/types';
 import { useActor } from '../../lib/auth';
 import { CaptureButton } from '../../media/CaptureButton';
@@ -18,7 +28,17 @@ import { EMPTY_DRAFT, ProductFields, type ProductDraft } from '../ProductFields'
 
 // ---------- add / edit a line ----------
 
-export function LineEditSheet({ receiptId, seq, line, onClose }: { receiptId: string; seq: number; line?: ReceiptLine; onClose: () => void }) {
+export function LineEditSheet({
+  receiptId,
+  seq,
+  line,
+  onClose,
+}: {
+  receiptId: string;
+  seq: number;
+  line?: ReceiptLine;
+  onClose: () => void;
+}) {
   const { db } = useInventory();
   const c = (v: number | null | undefined) => (v === null || v === undefined ? '' : (v / 100).toFixed(2));
   const [f, setF] = useState({
@@ -36,10 +56,17 @@ export function LineEditSheet({ receiptId, seq, line, onClose }: { receiptId: st
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const recorded = line?.recordedUnits ?? 0;
+  const [initial] = useState(() => JSON.stringify({ f, qty, units }));
+  const dirty = JSON.stringify({ f, qty, units }) !== initial;
 
   async function save(another: boolean) {
     if (!db) return;
-    const money = { actualPriceCents: parseMoney(f.actual), regularPriceCents: parseMoney(f.regular), lineDiscountCents: parseMoney(f.discount), lineTotalCents: parseMoney(f.total) };
+    const money = {
+      actualPriceCents: parseMoney(f.actual),
+      regularPriceCents: parseMoney(f.regular),
+      lineDiscountCents: parseMoney(f.discount),
+      lineTotalCents: parseMoney(f.total),
+    };
     if (Object.values(money).some((v) => Number.isNaN(v))) return setError('Check the amounts: numbers only, like 11.99.');
     if (!f.description.trim()) return setError('Describe the line as printed.');
     if (units < recorded) return setError(`${recorded} pieces are already placed; usable pieces can’t be fewer.`);
@@ -71,6 +98,9 @@ export function LineEditSheet({ receiptId, seq, line, onClose }: { receiptId: st
       onClose={onClose}
       footer={
         <>
+          <button className="btn btn--quiet" disabled={busy} onClick={onClose}>
+            {dirty ? 'Discard changes' : 'Cancel'}
+          </button>
           {!line && (
             <button className="btn btn--quiet" disabled={busy} onClick={() => void save(true)}>
               Save &amp; add another
@@ -128,7 +158,7 @@ export function LineEditSheet({ receiptId, seq, line, onClose }: { receiptId: st
 
 // ---------- work a line ----------
 
-type Mode = 'menu' | 'place' | 'match' | 'edit';
+type Mode = 'menu' | 'place' | 'match' | 'edit' | 'undo';
 
 export function LineSheet({ receipt, line, onClose }: { receipt: ReceiptDoc; line: ReceiptLine; onClose: () => void }) {
   const { db, productById } = useInventory();
@@ -151,13 +181,19 @@ export function LineSheet({ receipt, line, onClose }: { receipt: ReceiptDoc; lin
 
   if (mode === 'edit') return <LineEditSheet receiptId={receipt.id} seq={line.seq} line={line} onClose={() => setMode('menu')} />;
   if (mode === 'place' && actor) return <PlaceSheet receipt={receipt} line={line} onClose={onClose} onBack={() => setMode('menu')} />;
-  if (mode === 'match' && actor) return <MatchSheet receipt={receipt} line={line} onClose={onClose} onBack={() => setMode('menu')} onPlaceRest={() => setMode('place')} />;
+  if (mode === 'undo' && actor)
+    return <UndoSheet receipt={receipt} line={line} productName={product?.name} onClose={onClose} onBack={() => setMode('menu')} />;
+  if (mode === 'match' && actor)
+    return (
+      <MatchSheet receipt={receipt} line={line} onClose={onClose} onBack={() => setMode('menu')} onPlaceRest={() => setMode('place')} />
+    );
 
   return (
     <Sheet title={line.description || 'Line'} open onClose={onClose}>
       <p className="muted" style={{ margin: 0 }}>
         {line.purchaseQty} × {formatMoney(line.actualPriceCents)} = {formatMoney(lineTotal(line))}
-        {line.class === 'inventory' && ` · ${line.expectedUnits} usable piece${line.expectedUnits === 1 ? '' : 's'}${cost !== null ? ` at ${formatMoney(cost)} each` : ''}`}
+        {line.class === 'inventory' &&
+          ` · ${line.expectedUnits} usable piece${line.expectedUnits === 1 ? '' : 's'}${cost !== null ? ` at ${formatMoney(cost)} each` : ''}`}
       </p>
       {product && (
         <p style={{ margin: 0 }}>
@@ -191,6 +227,11 @@ export function LineSheet({ receipt, line, onClose }: { receipt: ReceiptDoc; lin
               Back to Inventory
             </button>
           )}
+          {line.recordedUnits > 0 && (
+            <button className="btn btn--quiet" onClick={() => setMode('undo')}>
+              Undo placed pieces
+            </button>
+          )}
           <button className="btn btn--quiet" onClick={() => setMode('edit')}>
             Edit line
           </button>
@@ -216,7 +257,17 @@ export function LineSheet({ receipt, line, onClose }: { receipt: ReceiptDoc; lin
 
 // ---------- place pieces from a line ----------
 
-function PlaceSheet({ receipt, line, onClose, onBack }: { receipt: ReceiptDoc; line: ReceiptLine; onClose: () => void; onBack: () => void }) {
+function PlaceSheet({
+  receipt,
+  line,
+  onClose,
+  onBack,
+}: {
+  receipt: ReceiptDoc;
+  line: ReceiptLine;
+  onClose: () => void;
+  onBack: () => void;
+}) {
   const { db, productById, locationById } = useInventory();
   const actor = useActor();
   const { queue } = useUploads();
@@ -280,9 +331,7 @@ function PlaceSheet({ receipt, line, onClose, onBack }: { receipt: ReceiptDoc; l
           (t) =>
             t && (
               <div key={t.id} className="check-card" style={{ marginTop: 0 }}>
-                <p style={{ marginTop: 0 }}>
-                  Putting {locationName(t)} away? Update its photo now; you’ll come right back here.
-                </p>
+                <p style={{ marginTop: 0 }}>Putting {locationName(t)} away? Update its photo now; you’ll come right back here.</p>
                 <CaptureButton
                   label={`Photo of ${locationName(t)}`}
                   onCaptured={async (img) => {
@@ -460,7 +509,8 @@ function MatchSheet({
         )}
         {result.excess > 0 && (
           <p style={{ margin: 0 }}>
-            {result.excess} more on the receipt. If they’re in hand, place them now; otherwise they stay on the checklist until they turn up.
+            {result.excess} more on the receipt. If they’re in hand, place them now; otherwise they stay on the checklist until they turn
+            up.
           </p>
         )}
       </Sheet>
@@ -486,7 +536,8 @@ function MatchSheet({
       }
     >
       <p className="muted" style={{ margin: 0 }}>
-        For pieces you recorded from a tote before this receipt turned up. They gain this receipt’s date, store and price; no stock is added.
+        For pieces you recorded from a tote before this receipt turned up. They gain this receipt’s date, store and price; no stock is
+        added.
       </p>
       {!product ? (
         <ProductPicker initial={line.description} onPick={setProduct} />
@@ -515,4 +566,76 @@ function PreviewImg({ blob }: { blob: Blob }) {
   const [url] = useState(() => URL.createObjectURL(blob));
   useEffect(() => () => URL.revokeObjectURL(url), [url]);
   return <img className="hero-photo" src={url} alt="New item" style={{ maxHeight: 220 }} />;
+}
+
+// ---------- undo what a line placed or matched ----------
+
+function UndoSheet({
+  receipt,
+  line,
+  productName,
+  onClose,
+  onBack,
+}: {
+  receipt: ReceiptDoc;
+  line: ReceiptLine;
+  productName?: string;
+  onClose: () => void;
+  onBack: () => void;
+}) {
+  const { db, locationById } = useInventory();
+  const actor = useActor();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function undo() {
+    if (!db || !actor) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await undoLine(db, actor, receipt.id, line);
+      onClose();
+    } catch (e) {
+      setBusy(false);
+      if (e instanceof UndoBlocked && e.locationId) {
+        const loc = locationById.get(e.locationId);
+        const where = loc ? locationName(loc) : 'where they were placed';
+        const status = e.status && e.status !== 'available' ? ` as ${STATUS_LABELS[e.status].toLowerCase()}` : '';
+        setError(`${e.need} were placed in ${where}${status}, but only ${e.have} are there now. Move them back first, then undo.`);
+      } else setError((e as Error).message);
+    }
+  }
+
+  return (
+    <Sheet
+      title="Undo placed pieces"
+      open
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn btn--quiet" onClick={onBack}>
+            Back
+          </button>
+          <button className="btn btn--danger" disabled={busy} onClick={() => void undo()}>
+            {busy ? 'Undoing…' : `Undo ${line.recordedUnits} piece${line.recordedUnits === 1 ? '' : 's'}`}
+          </button>
+        </>
+      }
+    >
+      <p style={{ margin: 0 }}>
+        Takes the {line.recordedUnits} piece{line.recordedUnits === 1 ? '' : 's'} recorded from{' '}
+        <strong>{line.description || 'this line'}</strong>
+        {productName && productName !== line.description ? ` (${productName})` : ''} back out of inventory, so the line can be fixed and placed again or deleted.
+      </p>
+      <p className="muted" style={{ margin: 0 }}>
+        Pieces placed in totes or staging leave those spots. Pieces matched to stock already cataloged stay put and go back to unknown
+        source. The item itself stays in your catalog, and the history keeps a record of both steps.
+      </p>
+      {error && (
+        <p role="alert" className="form-error">
+          {error}
+        </p>
+      )}
+    </Sheet>
+  );
 }

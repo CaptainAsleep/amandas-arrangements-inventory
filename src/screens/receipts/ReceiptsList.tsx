@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useInventory } from '../../data/InventoryProvider';
-import { createReceipt } from '../../data/receiptOps';
-import { formatMoney } from '../../domain/receipts';
+import { addLines, createReceipt } from '../../data/receiptOps';
+import { formatMoney, lineTotal } from '../../domain/receipts';
 import { useAuth } from '../../lib/auth';
 import { StoredImage } from '../../media/StoredImage';
 import { CaptureButton } from '../../media/CaptureButton';
 import type { ProcessedImage } from '../../media/process';
 import { readReceipt, readerStatus } from '../../media/readReceipt';
-import { readingIsEmpty, type ReceiptReading } from '../../media/receiptReading';
+import { readingIsEmpty, type ReadLine, type ReceiptReading } from '../../media/receiptReading';
 import { useUploads } from '../../media/UploadsProvider';
 import { Sheet } from '../../ui/Sheet';
 import { Empty, Field } from '../../ui/controls';
@@ -144,8 +144,26 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
   const [storeLocation, setStoreLocation] = useState('');
   const [date, setDate] = useState(today());
   const [totals, setTotals] = useState<Pick<ReceiptReading, 'subtotalCents' | 'discountCents' | 'taxCents' | 'totalCents'> | null>(null);
+  const [items, setItems] = useState<ReadLine[]>([]);
+  const [keepItems, setKeepItems] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const reader = readerStatus();
+
+  /** Back to the photo step: forget the photo and everything read from it. */
+  function back() {
+    setImg(null);
+    setThumbUrl(null);
+    setRead('none');
+    setRetailer('');
+    setStoreLocation('');
+    setDate(today());
+    setTotals(null);
+    setItems([]);
+    setKeepItems(true);
+    setError(null);
+    setStep('capture');
+  }
 
   useEffect(
     () => () => {
@@ -173,6 +191,7 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
         if (r.retailer) setRetailer(r.retailer);
         if (r.storeLocation) setStoreLocation(r.storeLocation);
         if (r.date) setDate(r.date);
+        setItems(r.items);
         if (r.subtotalCents !== null || r.taxCents !== null || r.totalCents !== null || r.discountCents !== null) setTotals(r);
       }
     } catch (e) {
@@ -185,12 +204,16 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
   async function create() {
     if (!db || !retailer.trim()) return;
     setBusy(true);
-    const id = await createReceipt(db, {
-      retailer,
-      storeLocation,
-      date: date || null,
-      ...(totals ?? {}),
-    });
+    setError(null);
+    let id: string;
+    try {
+      id = await createReceipt(db, { retailer, storeLocation, date: date || null, ...(totals ?? {}) });
+      if (keepItems && items.length) await addLines(db, id, items);
+    } catch (e) {
+      setBusy(false);
+      setError((e as Error).message || 'Couldn’t save the receipt. Try again.');
+      return;
+    }
     if (img && queue)
       await queue.enqueue(
         {
@@ -207,8 +230,8 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
   const footer =
     step === 'review' ? (
       <>
-        <button className="btn btn--quiet" onClick={onClose}>
-          Cancel
+        <button className="btn btn--quiet" disabled={busy} onClick={back}>
+          {img ? 'Back: retake' : 'Back'}
         </button>
         <button className="btn" disabled={!retailer.trim() || busy} onClick={() => void create()}>
           {busy ? 'Saving…' : 'Save receipt'}
@@ -297,6 +320,37 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
                 .filter(Boolean)
                 .join(' · ')}
               . You can change these on the receipt.
+            </p>
+          )}
+          {items.length > 0 && (
+            <div className="field">
+              <label className="check">
+                <input type="checkbox" checked={keepItems} onChange={(e) => setKeepItems(e.target.checked)} /> Add the {items.length} line
+                {items.length === 1 ? '' : 's'} read from the receipt
+              </label>
+              {keepItems && (
+                <>
+                  <ul className="read-lines" aria-label="Lines read from the receipt">
+                    {items.map((l, i) => (
+                      <li key={i}>
+                        <span>
+                          {l.purchaseQty > 1 ? `${l.purchaseQty} × ` : ''}
+                          {l.description}
+                        </span>
+                        <span>{formatMoney(lineTotal(l))}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="muted reading__totals">
+                    Each line is a single piece per unit bought. Open a pack’s line to set how many pieces it holds.
+                  </p>
+                </>
+              )}
+            </div>
+          )}
+          {error && (
+            <p role="alert" className="form-error">
+              {error}
             </p>
           )}
         </>

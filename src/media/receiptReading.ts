@@ -12,6 +12,18 @@ export interface ReceiptReading {
   discountCents: number | null;
   taxCents: number | null;
   totalCents: number | null;
+  items: ReadLine[];
+}
+
+/** One printed line item, in the shape of a receipt line (R01a). */
+export interface ReadLine {
+  itemNumber: string;
+  description: string;
+  purchaseQty: number;
+  regularPriceCents: number | null;
+  actualPriceCents: number | null;
+  lineDiscountCents: number | null;
+  lineTotalCents: number | null;
 }
 
 export const EMPTY_READING: ReceiptReading = {
@@ -22,6 +34,7 @@ export const EMPTY_READING: ReceiptReading = {
   discountCents: null,
   taxCents: null,
   totalCents: null,
+  items: [],
 };
 
 function text(v: unknown, max = 80): string | null {
@@ -74,9 +87,39 @@ export function normalizeReading(raw: unknown, today = new Date()): ReceiptReadi
     discountCents: toCents(r.discount),
     taxCents: toCents(r.tax),
     totalCents: toCents(r.total),
+    items: normalizeItems(r.items),
   };
 }
 
+export function normalizeItems(v: unknown): ReadLine[] {
+  if (!Array.isArray(v)) return [];
+  const out: ReadLine[] = [];
+  for (const raw of v.slice(0, 200)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const it = raw as Record<string, unknown>;
+    const description = text(it.description, 120);
+    if (!description) continue;
+    const q = typeof it.quantity === 'number' ? it.quantity : Number.parseFloat(String(it.quantity ?? ''));
+    const purchaseQty = Number.isInteger(q) && q > 0 && q < 1000 ? q : 1;
+    let actual = toCents(it.unitPrice);
+    const total = toCents(it.lineTotal);
+    // A printed total with no unit price: work the unit price out when it divides evenly.
+    if (actual === null && total !== null && total % purchaseQty === 0) actual = total / purchaseQty;
+    let regular = toCents(it.regularPrice);
+    if (regular !== null && actual !== null && regular <= actual) regular = null; // only kept when it was a sale
+    out.push({
+      itemNumber: text(it.itemNumber, 40) ?? '',
+      description: tidyName(description) ?? description,
+      purchaseQty,
+      regularPriceCents: regular,
+      actualPriceCents: actual,
+      lineDiscountCents: toCents(it.discount) || null,
+      lineTotalCents: total,
+    });
+  }
+  return out;
+}
+
 export function readingIsEmpty(r: ReceiptReading): boolean {
-  return Object.values(r).every((v) => v === null);
+  return r.items.length === 0 && Object.entries(r).every(([k, v]) => k === 'items' || v === null);
 }

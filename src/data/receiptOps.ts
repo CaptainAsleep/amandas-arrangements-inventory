@@ -9,12 +9,19 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
+  getDocs,
   increment,
+  query,
   serverTimestamp,
   updateDoc,
+  where,
+  writeBatch,
   type Firestore,
 } from 'firebase/firestore';
-import { addStock, matchReceipt, type Actor } from '../domain/stock';
+import { deleteObject, ref as storageRef, type FirebaseStorage } from 'firebase/storage';
+import { addStock, matchReceipt, planUndoLot, undoReceiptLot, UndoBlocked, type Actor } from '../domain/stock';
+import { holdingId } from '../domain/types';
 import { summarize, unitCost, type LineClass, type ReceiptHeader, type ReceiptLine } from '../domain/receipts';
 import type { Status } from '../domain/types';
 
@@ -160,3 +167,99 @@ export async function matchLineToStock(
   return { matched: res.matched, excess: res.excess };
 }
 
+/**
+ * Takes back every piece a line placed or matched, so the line can be edited,
+ * re-placed or deleted. Checks everything first and writes nothing unless all
+ * of it can be undone; each purchase lot is then one atomic ledgered step.
+ */
+export async function undoLine(db: Firestore, actor: Actor, receiptId: string, line: ReceiptLine): Promise<number> {
+  const lotsSnap = await getDocs(
+    query(collection(db, 'acquisitions'), where('receiptId', '==', receiptId), where('lineId', '==', line.id)),
+  );
+  const lotIds = lotsSnap.docs.filter((d) => (d.get('units') as number) > 0).map((d) => d.id);
+  const plans = await Promise.all(lotIds.map((id) => planUndoLot(db, id)));
+
+  // Placements into the same spot must all still be there together.
+  const needed = new Map<
+    string,
+    { locationId: string; status: NonNullable<(typeof plans)[number]['status']>; units: number; productId: string }
+  >();
+  for (const p of plans) {
+    if (p.kind !== 'intake') continue;
+    const productId = lotsSnap.docs.find((d) => d.id === p.lotId)!.get('productId') as string;
+    const key = holdingId(productId, p.locationId!, p.status!);
+    const cur = needed.get(key) ?? { locationId: p.locationId!, status: p.status!, units: 0, productId };
+    cur.units += p.units;
+    needed.set(key, cur);
+  }
+  for (const [key, n] of needed) {
+    const snap = await getDoc(doc(db, 'holdings', key));
+    const have = snap.exists() ? (snap.get('qty') as number) : 0;
+    if (have < n.units) {
+      throw new UndoBlocked(`Only ${have} of the ${n.units} pieces placed there are still there.`, n.locationId, n.status, have, n.units);
+    }
+  }
+
+  let remaining = line.recordedUnits;
+  let undone = 0;
+  for (const p of plans) {
+    const lineRef = doc(db, 'receipts', receiptId, 'lines', line.id);
+    await undoReceiptLot(db, actor, {
+      lotId: p.lotId,
+      extra: (batch, _op, units) => {
+        remaining -= units;
+        batch.update(lineRef, {
+          recordedUnits: increment(-units),
+          ...(remaining <= 0 ? { productId: null } : {}),
+          updatedAt: serverTimestamp(),
+        });
+      },
+    });
+    undone += p.units;
+  }
+  return undone;
+}
+
+/** A receipt can be deleted only while nothing from it is in inventory. */
+export function deleteBlockers(lines: ReceiptLine[]): ReceiptLine[] {
+  return lines.filter((l) => l.recordedUnits > 0);
+}
+
+/** Deletes the receipt, its lines and its photos. Purchase history it fed is undone first (see deleteBlockers). */
+export async function deleteReceipt(db: Firestore, storage: FirebaseStorage | null, r: ReceiptDoc, lines: ReceiptLine[]): Promise<void> {
+  const blockers = deleteBlockers(lines);
+  if (blockers.length)
+    throw new Error(`Undo the pieces placed from ${blockers.length === 1 ? 'one line' : `${blockers.length} lines`} first.`);
+  const fresh = await getDocs(collection(db, 'receipts', r.id, 'lines'));
+  if (fresh.docs.some((d) => ((d.get('recordedUnits') as number) ?? 0) > 0))
+    throw new Error('Pieces from this receipt were just placed. Undo them first.');
+  const batch = writeBatch(db);
+  for (const d of fresh.docs) batch.delete(d.ref);
+  batch.delete(doc(db, 'receipts', r.id));
+  await batch.commit();
+  // Photos last: a failure here leaves only orphaned files, never a receipt without its photo.
+  if (storage) {
+    const paths = (r.files ?? []).flatMap((f) => [f.original, f.preview, f.thumb]).filter((x): x is string => Boolean(x));
+    await Promise.allSettled(paths.map((p) => deleteObject(storageRef(storage, p))));
+  }
+}
+
+/** Lines read from the receipt photo (R01c), added in one write so a receipt never ends up half-filled. */
+export async function addLines(db: Firestore, receiptId: string, lines: Omit<LineInput, 'class' | 'expectedUnits'>[]): Promise<void> {
+  if (!lines.length) return;
+  const batch = writeBatch(db);
+  lines.forEach((l, i) => {
+    batch.set(doc(collection(db, 'receipts', receiptId, 'lines')), {
+      ...l,
+      class: 'inventory',
+      // One usable piece per unit bought until Amanda says it's a pack (R06).
+      expectedUnits: l.purchaseQty,
+      seq: i + 1,
+      recordedUnits: 0,
+      productId: null,
+      fromReading: true,
+      createdAt: serverTimestamp(),
+    });
+  });
+  await batch.commit();
+}

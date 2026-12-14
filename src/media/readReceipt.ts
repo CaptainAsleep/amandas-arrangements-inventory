@@ -40,12 +40,29 @@ const schema = Schema.object({
     }),
     tax: Schema.number({ description: 'Sales tax in dollars' }),
     total: Schema.number({ description: 'Amount paid in dollars' }),
+    items: Schema.array({
+      description: 'Every purchased item line, in printed order. Not subtotal, tax, total, payment or coupon summary lines.',
+      items: Schema.object({
+        properties: {
+          itemNumber: Schema.string({ description: 'SKU, UPC or item number printed for the item' }),
+          description: Schema.string({ description: 'Item description as printed' }),
+          quantity: Schema.integer({ description: 'Quantity purchased; 1 if not printed' }),
+          unitPrice: Schema.number({ description: 'Price charged per unit in dollars, before any line discount' }),
+          regularPrice: Schema.number({ description: 'Regular or original price per unit, only if a sale price is shown' }),
+          discount: Schema.number({ description: 'Discount or coupon applied to this line in dollars, as a positive number' }),
+          lineTotal: Schema.number({ description: 'Amount printed for this line in dollars' }),
+        },
+        optionalProperties: ['itemNumber', 'quantity', 'unitPrice', 'regularPrice', 'discount', 'lineTotal'],
+      }),
+    }),
   },
-  optionalProperties: ['store', 'location', 'date', 'subtotal', 'discount', 'tax', 'total'],
+  optionalProperties: ['store', 'location', 'date', 'subtotal', 'discount', 'tax', 'total', 'items'],
 });
 
 const PROMPT = `This is a photo or PDF of a store receipt. Read only what is printed.
 Return the store name, the store's city and state, the purchase date, and the subtotal, receipt-level discount, sales tax and total.
+Also list every purchased item line with its item number, description, quantity, unit price, any sale/regular price, any discount on that line, and the line amount.
+A discount or coupon printed under an item belongs to that item.
 Leave out anything you can't read clearly rather than guessing. Dates must be YYYY-MM-DD.`;
 
 async function toBase64(blob: Blob): Promise<string> {
@@ -67,6 +84,18 @@ export async function readReceipt(file: Blob, mimeType: string): Promise<Receipt
       subtotal: 43.97,
       tax: 2.64,
       total: 46.61,
+      items: [
+        {
+          itemNumber: '1124557',
+          description: 'FLORAL STEM YLW SUNFLWR',
+          quantity: 3,
+          unitPrice: 3.33,
+          regularPrice: 6.99,
+          lineTotal: 9.99,
+        },
+        { itemNumber: '2219806', description: 'WREATH GRAPEVINE 24IN', quantity: 1, unitPrice: 29.99, lineTotal: 29.99 },
+        { itemNumber: '0457712', description: 'RIBBON WIRED GOLD 2.5IN', quantity: 1, unitPrice: 3.99, lineTotal: 3.99 },
+      ],
     });
   }
   const fb = getFirebase();
@@ -83,12 +112,15 @@ export async function readReceipt(file: Blob, mimeType: string): Promise<Receipt
       temperature: 0,
     },
   });
-  const result = await model.generateContent([
-    PROMPT,
-    {
-      type: 'inlineData',
-      inlineData: { data: await toBase64(file), mimeType },
-    },
-  ]);
+  const request = [PROMPT, { type: 'inlineData' as const, inlineData: { data: await toBase64(file), mimeType } }];
+  let result;
+  try {
+    result = await model.generateContent(request);
+  } catch (first) {
+    // One retry: a fresh App Check token is minted per call and is occasionally refused.
+    console.warn('Receipt reading: retrying once', first);
+    await new Promise((r) => setTimeout(r, 1500));
+    result = await model.generateContent(request);
+  }
   return normalizeReading(JSON.parse(result.response.text()));
 }

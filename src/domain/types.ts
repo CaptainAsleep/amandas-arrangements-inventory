@@ -91,7 +91,7 @@ export interface Holding {
   lastOp: string;
 }
 
-export type MovementType = 'intake' | 'move' | 'status' | 'retire' | 'receiptMatch';
+export type MovementType = 'intake' | 'move' | 'status' | 'retire' | 'receiptMatch' | 'undo';
 
 export function holdingId(productId: string, locationId: string, status: Status): string {
   return `${productId}__${locationId}__${status}`;

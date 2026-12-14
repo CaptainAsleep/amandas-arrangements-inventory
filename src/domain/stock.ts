@@ -499,3 +499,106 @@ export async function matchReceipt(db: Firestore, actor: Actor, input: MatchRece
   await batch.commit();
   return { opId, matched, excess: input.units - matched };
 }
+
+// ---------- undoing what a receipt line recorded ----------
+
+/** The pieces aren't all where they were placed any more, so undoing would be guesswork. */
+export class UndoBlocked extends StockError {
+  constructor(
+    message: string,
+    readonly locationId: string | null = null,
+    readonly status: Status | null = null,
+    readonly have = 0,
+    readonly need = 0,
+  ) {
+    super(message);
+  }
+}
+
+export interface UndoLotInput {
+  /** An acquisitions doc created by placing (intake) or matching a receipt line. */
+  lotId: string;
+  opId?: string;
+  /** Extra writes for the same atomic batch, given the units undone. */
+  extra?: (batch: WriteBatch, opId: string, units: number) => void;
+}
+
+export interface UndoPlan {
+  lotId: string;
+  kind: 'intake' | 'receiptMatch';
+  units: number;
+  locationId: string | null;
+  status: Status | null;
+}
+
+/** Works out what undoing a lot would take, without writing. */
+export async function planUndoLot(db: Firestore, lotId: string): Promise<UndoPlan> {
+  const [lot, mv] = await Promise.all([getDoc(doc(db, 'acquisitions', lotId)), getDoc(doc(db, 'movements', lotId))]);
+  if (!lot.exists() || !mv.exists()) throw new StockError('That purchase record can’t be found.');
+  const kind = mv.get('type') as MovementType;
+  if (kind !== 'intake' && kind !== 'receiptMatch') throw new StockError('Only pieces placed or matched from a receipt can be undone.');
+  return {
+    lotId,
+    kind,
+    units: lot.get('units') as number,
+    locationId: kind === 'intake' ? (mv.get('toLocationId') as string) : null,
+    status: kind === 'intake' ? (mv.get('toStatus') as Status) : null,
+  };
+}
+
+/**
+ * Takes back what one receipt placement or match recorded, as one ledgered
+ * step (nothing is deleted; history keeps both entries):
+ *   placed  → the pieces leave the place they were put, if they're all still
+ *             there with the same status; the purchase lot drops to 0 units.
+ *   matched → the lot goes back to unknown source, as before the receipt.
+ * Earlier FIFO retirements are re-priced. Refused if a retirement was
+ * manually costed against this purchase.
+ */
+export async function undoReceiptLot(db: Firestore, actor: Actor, input: UndoLotInput): Promise<number> {
+  const plan = await planUndoLot(db, input.lotId);
+  if (plan.units === 0) return 0;
+  const lotRef = doc(db, 'acquisitions', input.lotId);
+  const productId = (await getDoc(lotRef)).get('productId') as string;
+  const [lots, existing] = await Promise.all([readLots(db, productId), readRetirements(db, productId)]);
+  if (existing.some((r) => (r.manual ?? []).some((m) => m.acquisitionId === input.lotId))) {
+    throw new UndoBlocked('Some of these pieces were retired with this purchase chosen as their cost.');
+  }
+
+  const opId = input.opId ?? newOpId();
+  const batch = writeBatch(db);
+  let updated: Acquisition[];
+  if (plan.kind === 'intake') {
+    const have = await readHoldingQty(db, productId, plan.locationId!, plan.status!);
+    if (have < plan.units) {
+      throw new UndoBlocked(`Only ${have} of these ${plan.units} pieces are still where they were placed.`, plan.locationId, plan.status, have, plan.units);
+    }
+    writeMovement(db, batch, opId, actor, 'undo', {
+      productId,
+      fromLocationId: plan.locationId,
+      fromStatus: plan.status,
+      qty: plan.units,
+      undoes: input.lotId,
+    });
+    changeHolding(db, batch, opId, productId, plan.locationId!, plan.status!, -plan.units);
+    changeCounts(db, batch, opId, productId, -plan.units, plan.status === 'available' ? -plan.units : 0);
+    batch.update(lotRef, { units: 0, undoneBy: opId, lastOp: opId });
+    updated = lots.map((l) => (l.id === input.lotId ? { ...l, units: 0 } : l));
+  } else {
+    writeMovement(db, batch, opId, actor, 'undo', { productId, qty: plan.units, undoes: input.lotId });
+    const back = { source: 'unknown' as const, cost: { state: 'unknown' as const }, acquiredOn: null, retailer: null, receiptId: null, lineId: null };
+    batch.update(lotRef, { ...back, undoneBy: opId, lastOp: opId });
+    updated = lots.map((l) => (l.id === input.lotId ? { ...l, ...back } : l));
+  }
+  rewriteChangedAllocations(
+    db,
+    batch,
+    opId,
+    updated,
+    existing.map((r) => ({ id: r.id, qty: r.qty, date: r.date, method: r.method, manual: r.manual })),
+    new Map(existing.map((r) => [r.id, r])),
+  );
+  input.extra?.(batch, opId, plan.units);
+  await batch.commit();
+  return plan.units;
+}

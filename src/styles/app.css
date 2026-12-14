@@ -1729,3 +1729,42 @@ input[type='date']::-webkit-calendar-picker-indicator {
   margin: 0;
   font-size: 0.875rem;
 }
+
+/* Receipt delete lives at the foot of the page, out of the way of everyday work. */
+.danger-zone {
+  border-top: 1px solid var(--line, #e4ddd2);
+  padding-top: 1rem;
+  margin-top: 1.5rem;
+}
+.btn--danger-text {
+  color: var(--danger, #9b2c2c);
+}
+.plain-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.read-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.875rem;
+  max-height: 14rem;
+  overflow-y: auto;
+  border-top: 1px solid var(--line, #e4ddd2);
+  padding-top: 0.5rem;
+}
+.read-lines li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.75rem;
+}
+.read-lines li span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

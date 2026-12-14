@@ -13,6 +13,7 @@ describe('reading a receipt (R01c)', () => {
       discountCents: null,
       taxCents: 264,
       totalCents: 4661,
+      items: [],
     });
   });
   it('keeps mixed-case names as printed', () => {
@@ -35,5 +36,32 @@ describe('reading a receipt (R01c)', () => {
     const r = normalizeReading({ store: 'unknown', location: 'N/A', date: 'none' }, today);
     expect(readingIsEmpty(r)).toBe(true);
     expect(readingIsEmpty(normalizeReading(null, today))).toBe(true);
+  });
+});
+
+describe('reading line items (R01a)', () => {
+  it('turns printed items into receipt lines', () => {
+    const r = normalizeReading(
+      {
+        items: [
+          { itemNumber: '1124557', description: 'FLORAL STEM YLW', quantity: 3, unitPrice: 3.33, regularPrice: 6.99, lineTotal: 9.99 },
+          { description: 'WREATH 24IN', lineTotal: 29.99 },
+          { description: 'RIBBON GOLD', quantity: 2, lineTotal: 7.98, discount: 1 },
+          { description: '', lineTotal: 5 },
+          'junk',
+        ],
+      },
+      today,
+    );
+    expect(r.items).toEqual([
+      { itemNumber: '1124557', description: 'Floral Stem Ylw', purchaseQty: 3, regularPriceCents: 699, actualPriceCents: 333, lineDiscountCents: null, lineTotalCents: 999 },
+      { itemNumber: '', description: 'Wreath 24in', purchaseQty: 1, regularPriceCents: null, actualPriceCents: 2999, lineDiscountCents: null, lineTotalCents: 2999 },
+      { itemNumber: '', description: 'Ribbon Gold', purchaseQty: 2, regularPriceCents: null, actualPriceCents: 399, lineDiscountCents: 100, lineTotalCents: 798 },
+    ]);
+    expect(readingIsEmpty(r)).toBe(false);
+  });
+  it('drops a "regular" price that is not higher than the price paid, and bad quantities', () => {
+    const r = normalizeReading({ items: [{ description: 'Vase', quantity: -2, unitPrice: 12, regularPrice: 12 }] }, today);
+    expect(r.items[0]).toMatchObject({ purchaseQty: 1, regularPriceCents: null, actualPriceCents: 1200 });
   });
 });

@@ -11,6 +11,8 @@ import {
   moveStock,
   retireStock,
   transfer,
+  undoReceiptLot,
+  UndoBlocked,
   type Actor,
 } from '../src/domain/stock';
 import { holdingId } from '../src/domain/types';
@@ -233,5 +235,41 @@ describe('the ledger is enforced by the database, not just the app', () => {
     const p = await createProduct(db, { name: 'Wispy bloom' });
     await updateDoc(doc(db, 'products', p), { name: 'Wispy bloom, blush', designRoles: ['background-stem', 'filler'] });
     expect((await getDoc(doc(db, 'products', p))).get('name')).toBe('Wispy bloom, blush');
+  });
+});
+
+describe('undoing what a receipt line recorded', () => {
+  const receipt = { source: 'receipt' as const, cost: { state: 'documented' as const, unitCents: 24 }, acquiredOn: '2026-12-10', retailer: 'Hobby Lobby', receiptId: 'r9', lineId: 'l9' };
+
+  it('takes placed pieces back out and keeps both ledger entries', async () => {
+    const p = await createProduct(db, { name: 'Gold berry stem' });
+    const a = await addStock(db, amanda, { productId: p, locationId: 'tote-001', qty: 60, acquisition: receipt });
+    await addStock(db, amanda, { productId: p, locationId: 'sorting-table', qty: 40, acquisition: receipt });
+    expect(await undoReceiptLot(db, amanda, { lotId: a })).toBe(60);
+    expect(await product(p)).toEqual({ ownedQty: 40, availableQty: 40 });
+    expect(await qty(p, 'tote-001')).toBe(0);
+    expect(sum(await lots(p))).toBe(40);
+    const mv = await getDocs(query(collection(db, 'movements'), where('productId', '==', p)));
+    expect(mv.docs.map((d) => d.get('type')).sort()).toEqual(['intake', 'intake', 'undo']);
+    expect(await undoReceiptLot(db, amanda, { lotId: a })).toBe(0); // already undone: nothing happens
+  });
+
+  it('refuses when the pieces have moved since, and writes nothing', async () => {
+    const p = await createProduct(db, { name: 'Ivory ribbon' });
+    const a = await addStock(db, amanda, { productId: p, locationId: 'tote-002', qty: 10, acquisition: receipt });
+    await moveStock(db, amanda, { productId: p, qty: 3, fromLocationId: 'tote-002', toLocationId: 'tote-003' });
+    await expect(undoReceiptLot(db, amanda, { lotId: a })).rejects.toBeInstanceOf(UndoBlocked);
+    expect(await product(p)).toEqual({ ownedQty: 10, availableQty: 10 });
+  });
+
+  it('a matched receipt goes back to unknown source without touching stock', async () => {
+    const p = await createProduct(db, { name: 'Velvet bow' });
+    await addStock(db, amanda, { productId: p, locationId: 'tote-004', qty: 8 });
+    const m = await matchReceipt(db, amanda, { productId: p, units: 5, receiptId: 'r9', lineId: 'l9', acquiredOn: '2026-12-10', cost: { state: 'documented', unitCents: 300 } });
+    expect(await undoReceiptLot(db, amanda, { lotId: m.opId })).toBe(5);
+    const after = await lots(p);
+    expect(after.every((l) => l.source === 'unknown')).toBe(true);
+    expect(sum(after)).toBe(8);
+    expect(await product(p)).toEqual({ ownedQty: 8, availableQty: 8 });
   });
 });

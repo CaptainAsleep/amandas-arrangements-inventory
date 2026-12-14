@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { getDownloadURL, ref } from 'firebase/storage';
 import { useInventory } from '../../data/InventoryProvider';
-import { syncReceiptSummary, updateReceipt, type ReceiptDoc } from '../../data/receiptOps';
+import { deleteBlockers, deleteReceipt, syncReceiptSummary, updateReceipt, type ReceiptDoc } from '../../data/receiptOps';
 import { formatMoney, lineState, lineTotal, parseMoney, remainingUnits, summarize, type ReceiptLine } from '../../domain/receipts';
 import { getFirebase } from '../../lib/firebase';
 import { useAuth } from '../../lib/auth';
@@ -22,7 +22,12 @@ export function ReceiptPage() {
   const { db } = useInventory();
   const { receipt, lines } = useReceipt(db, id);
   if (receipt === undefined) return <p className="muted">Loading…</p>;
-  if (receipt === null) return <p>Receipt not found. <Link to="/receipts">Back</Link></p>;
+  if (receipt === null)
+    return (
+      <p>
+        Receipt not found. <Link to="/receipts">Back</Link>
+      </p>
+    );
   return <ReceiptView r={receipt} lines={lines} />;
 }
 
@@ -35,6 +40,7 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
   const [openLine, setOpenLine] = useState<string | null>(null);
   const [onlyOpen, setOnlyOpen] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const s = summarize(r, lines);
 
   useEffect(() => {
@@ -85,7 +91,9 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
             allowPdf
             className={r.files?.length || pending ? '' : 'file-add--wide'}
             onCaptured={(img) =>
-              queue.enqueue({ kind: 'receipt', docId: r.id, receipt: { date: r.date ?? '', retailer: r.retailer } }, img, 'append').then(() => undefined)
+              queue
+                .enqueue({ kind: 'receipt', docId: r.id, receipt: { date: r.date ?? '', retailer: r.retailer } }, img, 'append')
+                .then(() => undefined)
             }
           />
         )}
@@ -103,7 +111,11 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
         </h2>
         <div className="checklist-meta">
           <span className="muted">
-            {s.lines ? (s.openLines ? `${s.openLines} of ${s.lines} lines to finish · ${plural(s.remainingUnits, 'piece')} to place` : 'Every line is finished.') : 'Add each line from the receipt.'}
+            {s.lines
+              ? s.openLines
+                ? `${s.openLines} of ${s.lines} lines to finish · ${plural(s.remainingUnits, 'piece')} to place`
+                : 'Every line is finished.'
+              : 'Add each line from the receipt.'}
           </span>
           {s.lines > 0 && s.openLines > 0 && s.openLines < s.lines && (
             <label className="check check--small">
@@ -170,7 +182,11 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
               ))}
             </dl>
           )}
-          {s.unknownAmountLines > 0 && <p className="muted">{s.unknownAmountLines} line{s.unknownAmountLines === 1 ? ' has' : 's have'} no amount yet.</p>}
+          {s.unknownAmountLines > 0 && (
+            <p className="muted">
+              {s.unknownAmountLines} line{s.unknownAmountLines === 1 ? ' has' : 's have'} no amount yet.
+            </p>
+          )}
           {s.differenceCents !== null && s.differenceCents !== 0 && (
             <p className="notice notice--warn">
               Lines differ from the printed total by {formatMoney(Math.abs(s.differenceCents))}. A line may be missing or mistyped.
@@ -186,6 +202,25 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
         </div>
       )}
 
+      {canEdit && (
+        <div className="section danger-zone">
+          <button className="btn btn--quiet btn--small btn--danger-text" onClick={() => setDeleting(true)}>
+            Delete receipt
+          </button>
+        </div>
+      )}
+
+      {deleting && (
+        <DeleteReceiptSheet
+          r={r}
+          lines={lines}
+          onClose={() => setDeleting(false)}
+          onOpenLine={(id) => {
+            setDeleting(false);
+            setOpenLine(id);
+          }}
+        />
+      )}
       {editing && <ReceiptEditSheet r={r} onClose={() => setEditing(false)} />}
       {adding && <LineEditSheet receiptId={r.id} seq={(lines.at(-1)?.seq ?? 0) + 1} onClose={() => setAdding(false)} />}
       {selected && <LineSheet receipt={r} line={selected} onClose={() => setOpenLine(null)} />}
@@ -221,13 +256,26 @@ function ReceiptEditSheet({ r, onClose }: { r: ReceiptDoc; onClose: () => void }
     notes: r.notes ?? '',
   });
   const [error, setError] = useState<string | null>(null);
+  const [initial] = useState(() => JSON.stringify(f));
+  const dirty = JSON.stringify(f) !== initial;
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
   async function save() {
     if (!db) return;
-    const amounts = { subtotalCents: parseMoney(f.subtotal), discountCents: parseMoney(f.discount), taxCents: parseMoney(f.tax), totalCents: parseMoney(f.total) };
+    const amounts = {
+      subtotalCents: parseMoney(f.subtotal),
+      discountCents: parseMoney(f.discount),
+      taxCents: parseMoney(f.tax),
+      totalCents: parseMoney(f.total),
+    };
     if (Object.values(amounts).some((v) => Number.isNaN(v))) return setError('Check the amounts: numbers only, like 12.99.');
-    await updateReceipt(db, r.id, { retailer: f.retailer.trim(), storeLocation: f.storeLocation.trim(), date: f.date || null, notes: f.notes, ...amounts });
+    await updateReceipt(db, r.id, {
+      retailer: f.retailer.trim(),
+      storeLocation: f.storeLocation.trim(),
+      date: f.date || null,
+      notes: f.notes,
+      ...amounts,
+    });
     onClose();
   }
   return (
@@ -238,7 +286,7 @@ function ReceiptEditSheet({ r, onClose }: { r: ReceiptDoc; onClose: () => void }
       footer={
         <>
           <button className="btn btn--quiet" onClick={onClose}>
-            Cancel
+            {dirty ? 'Discard changes' : 'Cancel'}
           </button>
           <button className="btn" onClick={() => void save()}>
             Save
@@ -273,6 +321,99 @@ function ReceiptEditSheet({ r, onClose }: { r: ReceiptDoc; onClose: () => void }
         <textarea value={f.notes} onChange={set('notes')} />
       </Field>
       {error && <p className="form-error">{error}</p>}
+    </Sheet>
+  );
+}
+
+function DeleteReceiptSheet({
+  r,
+  lines,
+  onClose,
+  onOpenLine,
+}: {
+  r: ReceiptDoc;
+  lines: ReceiptLine[];
+  onClose: () => void;
+  onOpenLine: (id: string) => void;
+}) {
+  const { db } = useInventory();
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const blockers = deleteBlockers(lines);
+  const photos = r.files?.length ?? 0;
+
+  async function remove() {
+    if (!db) return;
+    setBusy(true);
+    try {
+      await deleteReceipt(db, getFirebase()?.storage ?? null, r, lines);
+      navigate('/receipts', { replace: true });
+    } catch (e) {
+      setBusy(false);
+      setError((e as Error).message);
+    }
+  }
+
+  if (blockers.length) {
+    return (
+      <Sheet
+        title="Can’t delete yet"
+        open
+        onClose={onClose}
+        footer={
+          <button className="btn" onClick={onClose}>
+            OK
+          </button>
+        }
+      >
+        <p style={{ margin: 0 }}>
+          Pieces from {blockers.length === 1 ? 'this line are' : 'these lines are'} in inventory. Open each one and choose{' '}
+          <strong>Undo placed pieces</strong>, then delete the receipt.
+        </p>
+        <ul className="plain-list">
+          {blockers.map((l) => (
+            <li key={l.id}>
+              <button className="link-button" onClick={() => onOpenLine(l.id)}>
+                {l.description || 'Line'}
+              </button>{' '}
+              <span className="muted">· {plural(l.recordedUnits, 'piece')}</span>
+            </li>
+          ))}
+        </ul>
+      </Sheet>
+    );
+  }
+
+  return (
+    <Sheet
+      title="Delete this receipt?"
+      open
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn btn--quiet" onClick={onClose}>
+            Keep it
+          </button>
+          <button className="btn btn--danger" disabled={busy} onClick={() => void remove()}>
+            {busy ? 'Deleting…' : 'Delete receipt'}
+          </button>
+        </>
+      }
+    >
+      <p style={{ margin: 0 }}>
+        {r.retailer || 'This receipt'}
+        {r.date ? `, ${formatDate(r.date)}` : ''}
+        {', '}
+        {[lines.length ? plural(lines.length, 'line') : null, photos ? plural(photos, 'photo') : null].filter(Boolean).join(' and ') ||
+          'with nothing on it yet'}
+        {'. '}This can’t be undone.
+      </p>
+      {error && (
+        <p role="alert" className="form-error">
+          {error}
+        </p>
+      )}
     </Sheet>
   );
 }
