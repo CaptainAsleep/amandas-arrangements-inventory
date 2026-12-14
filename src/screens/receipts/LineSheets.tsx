@@ -301,9 +301,13 @@ function PlaceSheet({ receipt, line, onClose, onBack }: { receipt: ReceiptDoc; l
       <button className="btn btn--quiet" onClick={creating ? () => setCreating(false) : onBack}>
         Back
       </button>
-      {(product || creating) && (
+      {product || creating ? (
         <button className="btn" disabled={busy} onClick={() => void place()}>
           {busy ? 'Saving…' : `Place ${total}`}
+        </button>
+      ) : (
+        <button className="btn" onClick={() => setCreating(true)}>
+          New item
         </button>
       )}
     </>
@@ -314,9 +318,6 @@ function PlaceSheet({ receipt, line, onClose, onBack }: { receipt: ReceiptDoc; l
       {!product && !creating && (
         <>
           <ProductPicker initial={line.description} onPick={setProduct} label="Is this an item you’ve cataloged before?" />
-          <button className="btn" onClick={() => setCreating(true)}>
-            New item
-          </button>
         </>
       )}
       {creating && !product && (

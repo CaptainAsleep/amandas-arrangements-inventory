@@ -6,7 +6,9 @@ import { closeTote, openTote } from '../data/openTotes';
 import { confirmTotePhoto, setFullness, updateLocation } from '../data/ops';
 import { useAuth } from '../lib/auth';
 import { CaptureButton } from '../media/CaptureButton';
-import { StoredImage } from '../media/StoredImage';
+import { PhotoBlock } from '../media/PhotoBlock';
+import { PageHeader } from '../ui/PageHeader';
+import { formatTimestamp, plural } from '../lib/format';
 import { useUploads } from '../media/UploadsProvider';
 import { ChipPicker } from '../ui/ChipPicker';
 import { Sheet } from '../ui/Sheet';
@@ -66,64 +68,76 @@ function LocationView({ loc }: { loc: Location }) {
     navigate('/totes');
   }
 
+  const pg = loc.packingGroupId ? vocab.packingGroups.find((g) => g.id === loc.packingGroupId)?.name : null;
+  const photoCaption = loc.photo
+    ? `Photo ${formatTimestamp(loc.photo.takenAt)}${loc.photoConfirmedAt && loc.photoConfirmedAt > loc.photo.takenAt ? ` · confirmed ${formatTimestamp(loc.photoConfirmedAt)}` : ''}`
+    : undefined;
+
+  const contents = (
+    <div className="section" style={isTote ? undefined : { marginTop: 0 }}>
+      <h2>
+        Contents
+        {canEdit && (
+          <button className="btn btn--small" onClick={() => setAdding(true)}>
+            Add item
+          </button>
+        )}
+      </h2>
+      <Contents locationId={loc.id} onAdd={canEdit ? () => setAdding(true) : undefined} />
+    </div>
+  );
+
   return (
     <section>
       {isTote && <OpenTray current={loc.id} ids={tray} />}
-      <div className="page-head">
-        <div>
-          <p className="eyebrow" style={{ margin: 0 }}>
-            <Link to={isTote ? '/totes' : '/staging'}>{isTote ? 'Totes' : 'Staging'}</Link>
-          </p>
-          <h1>{locationName(loc)}</h1>
-          <p className="muted" style={{ margin: 0 }}>
-            {isTote ? placePath(placeById, loc.placeId) || 'Place not assigned yet' : 'Temporary place'} · {pieces} piece{pieces === 1 ? '' : 's'}
-          </p>
-        </div>
-        {canEdit && (
-          <button className="btn btn--quiet btn--small" onClick={() => setEditing(true)}>
-            Edit details
-          </button>
-        )}
-      </div>
-
-      {isTote && (
-        <>
-          <StoredImage className="hero-photo" path={loc.photo?.preview} localUrl={localPhoto} alt={`Photo of ${locationName(loc)}`} />
-          <p className="muted" style={{ marginTop: '0.4rem' }}>
-            {loc.photo ? `Photo ${new Date(loc.photo.takenAt).toLocaleDateString()}` : 'No photo yet'}
-            {loc.photoConfirmedAt && loc.photo && loc.photoConfirmedAt > loc.photo.takenAt
-              ? ` · confirmed ${new Date(loc.photoConfirmedAt).toLocaleDateString()}`
-              : ''}
-          </p>
-          {canEdit && <CaptureButton label={loc.photo ? 'Retake tote photo' : 'Take tote photo'} onCaptured={(img) => capturePhoto(img)} />}
-
-          <Field label={`How full · ${FULLNESS[loc.fullness]}`}>
-            <FullnessControl value={loc.fullness} disabled={!canEdit} onChange={(f) => db && void setFullness(db, loc.id, f)} />
-          </Field>
-          {loc.packingGroupId && (
-            <p className="muted">Packing group: {vocab.packingGroups.find((g) => g.id === loc.packingGroupId)?.name ?? loc.packingGroupId}</p>
-          )}
-        </>
-      )}
-
-      <div className="section">
-        <h2>
-          Contents
-          {canEdit && (
-            <button className="btn btn--small" onClick={() => setAdding(true)}>
-              Add item
+      <PageHeader
+        back={{ to: isTote ? '/totes' : '/staging', label: isTote ? 'Totes' : 'Staging' }}
+        title={isTote ? `Tote ${loc.code}` : loc.label || 'Staging area'}
+        subtitle={
+          <>
+            {isTote && loc.label ? <>{loc.label} · </> : null}
+            {isTote ? placePath(placeById, loc.placeId) || 'Place not set' : 'Temporary place'} · {plural(pieces, 'piece')}
+          </>
+        }
+        actions={
+          canEdit && (
+            <button className="btn btn--quiet btn--small" onClick={() => setEditing(true)}>
+              Edit
             </button>
-          )}
-        </h2>
-        <Contents locationId={loc.id} />
-      </div>
+          )
+        }
+      />
 
-      {isTote && canEdit && (
-        <div className="section">
-          <button className="btn btn--quiet" onClick={finish}>
-            Done with this tote
-          </button>
+      {isTote ? (
+        <div className="detail">
+          <div className="detail__side">
+            <PhotoBlock
+              path={loc.photo?.preview}
+              localUrl={localPhoto}
+              alt={`Photo of ${locationName(loc)}`}
+              canEdit={canEdit}
+              emptyLabel="Photograph this tote"
+              caption={photoCaption}
+              onCaptured={(img) => capturePhoto(img)}
+            />
+          </div>
+          <div>
+            <Field label={`How full · ${FULLNESS[loc.fullness]}`}>
+              <FullnessControl value={loc.fullness} disabled={!canEdit} onChange={(f) => db && void setFullness(db, loc.id, f)} />
+            </Field>
+            {pg && <p className="muted" style={{ marginBottom: 0 }}>Packing group: {pg}</p>}
+            {contents}
+            {canEdit && (
+              <div className="section">
+                <button className="btn btn--quiet" onClick={finish}>
+                  Done with this tote
+                </button>
+              </div>
+            )}
+          </div>
         </div>
+      ) : (
+        contents
       )}
 
       {adding && <AddItemSheet locationId={loc.id} onClose={() => setAdding(false)} />}

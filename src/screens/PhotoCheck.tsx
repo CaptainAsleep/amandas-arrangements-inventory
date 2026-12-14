@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { PageHeader } from '../ui/PageHeader';
 import { deleteDoc, doc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
 import { deleteObject, ref } from 'firebase/storage';
 import { useAuth } from '../lib/auth';
@@ -90,10 +90,7 @@ export function PhotoCheck() {
   const img = result?.img;
   return (
     <section>
-      <p className="eyebrow">
-        <Link to="/settings">Settings</Link> · Photo check
-      </p>
-      <h1>Photo check</h1>
+      <PageHeader back={{ to: '/settings', label: 'Settings' }} title="Photo check" />
       <p className="muted">
         Take a photo the way you would while cataloging. This checks the camera, how the photo is prepared and, if you
         save it, that it reaches storage and comes back.

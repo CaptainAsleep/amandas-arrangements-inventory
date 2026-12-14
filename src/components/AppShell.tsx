@@ -26,6 +26,14 @@ export function AppShell() {
         <Link className="shell__brand" to="/find">
           Amanda’s Arrangements
         </Link>
+      <nav className="tabs" aria-label="Main">
+          {TABS.map((t) => (
+            <NavLink key={t.to} to={t.to} className="tab">
+              <Icon name={t.icon} />
+              <span>{t.label}</span>
+            </NavLink>
+          ))}
+        </nav>
         <div className="shell__meta">
           <UploadStatus />
           {appEnv !== 'prod' && (
@@ -43,15 +51,6 @@ export function AppShell() {
           </button>
         </div>
       </header>
-
-      <nav className="tabs" aria-label="Main">
-        {TABS.map((t) => (
-          <NavLink key={t.to} to={t.to} className="tab">
-            <Icon name={t.icon} />
-            <span>{t.label}</span>
-          </NavLink>
-        ))}
-      </nav>
 
       <main className="shell__main">
         <Outlet />

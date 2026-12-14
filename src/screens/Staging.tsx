@@ -4,6 +4,8 @@ import { useInventory } from '../data/InventoryProvider';
 import { createStaging } from '../data/ops';
 import { useAuth } from '../lib/auth';
 import { Empty } from '../ui/controls';
+import { PageHeader } from '../ui/PageHeader';
+import { plural } from '../lib/format';
 
 /** R09: named temporary places such as the sorting table. */
 export function Staging() {
@@ -20,8 +22,7 @@ export function Staging() {
 
   return (
     <section>
-      <h1>Staging</h1>
-      <p className="muted">Temporary places for pieces waiting for a tote. Everything here can be found and moved any time.</p>
+      <PageHeader title="Staging" subtitle="Temporary places for pieces waiting for a tote. Everything here can be found and moved any time." />
       {!ready ? (
         <p className="muted">Loading…</p>
       ) : areas.length ? (
@@ -34,7 +35,7 @@ export function Staging() {
                 <Link to={`/staging/${a.id}`}>
                   <strong>{a.label}</strong>
                   <span className="muted">
-                    {pieces} piece{pieces === 1 ? '' : 's'} · {kinds} item{kinds === 1 ? '' : 's'}
+                    {plural(pieces, 'piece')} · {plural(kinds, 'item')}
                   </span>
                 </Link>
               </li>
@@ -42,7 +43,7 @@ export function Staging() {
           })}
         </ul>
       ) : (
-        <Empty>No staging areas yet.</Empty>
+        <Empty>No staging areas yet. Add one below, such as “Sorting table”.</Empty>
       )}
       {canEdit && (
         <div className="chips__add" style={{ marginTop: '1rem' }}>

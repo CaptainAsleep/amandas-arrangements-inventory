@@ -4,7 +4,8 @@ import { useInventory } from '../data/InventoryProvider';
 import { locationName, placePath, type Reserve as ReserveDoc } from '../data/model';
 import { createReserve, updateReserve } from '../data/ops';
 import { useAuth } from '../lib/auth';
-import { CaptureButton } from '../media/CaptureButton';
+import { AddPhotoTile } from '../media/AddPhotoTile';
+import { PageHeader } from '../ui/PageHeader';
 import { StoredImage } from '../media/StoredImage';
 import { useUploads } from '../media/UploadsProvider';
 import { Empty, Field } from '../ui/controls';
@@ -28,17 +29,18 @@ export function ReserveList() {
 
   return (
     <section>
-      <p className="eyebrow" style={{ margin: 0 }}>
-        <Link to="/totes">Totes</Link>
-      </p>
-      <div className="page-head">
-        <h1>Designer’s Reserve</h1>
-        {canEdit && (
-          <button className="btn" onClick={() => void add()}>
-            New container
-          </button>
-        )}
-      </div>
+      <PageHeader
+        back={{ to: '/totes', label: 'Totes' }}
+        title="Designer’s Reserve"
+        subtitle="A visual reference for loose and salvaged materials."
+        actions={
+          canEdit && (
+            <button className="btn btn--small" onClick={() => void add()}>
+              New container
+            </button>
+          )
+        }
+      />
       {!ready ? (
         <p className="muted">Loading…</p>
       ) : reserves.length ? (
@@ -55,7 +57,7 @@ export function ReserveList() {
             ))}
         </div>
       ) : (
-        <Empty>No reserve containers yet.</Empty>
+        <Empty>No reserve containers yet. Make one for each bag or box of loose material.</Empty>
       )}
     </section>
   );
@@ -103,17 +105,15 @@ export function ReservePage() {
 
   return (
     <section>
-      <p className="eyebrow" style={{ margin: 0 }}>
-        <Link to="/reserve">Designer’s Reserve</Link>
-      </p>
-      {canEdit ? (
-        <Field label="Name">
-          <input type="text" value={name} onChange={(e) => setName(e.target.value)} onBlur={saveText} />
-        </Field>
-      ) : (
-        <h1>{r.name}</h1>
+      <PageHeader back={{ to: '/reserve', label: 'Designer’s Reserve' }} title={r.name} subtitle={whereText(r) || 'Place not set'} />
+      {canEdit && (
+        <>
+          <Field label="Name">
+            <input type="text" value={name} onChange={(e) => setName(e.target.value)} onBlur={saveText} />
+          </Field>
+          <div style={{ height: '1rem' }} />
+        </>
       )}
-      <div style={{ height: '1rem' }} />
       <Field label="Where it is">
         {canEdit ? (
           <select
@@ -153,16 +153,16 @@ export function ReservePage() {
 
       <div className="section">
         <h2>Photos</h2>
-        {canEdit && queue && (
-          <CaptureButton label="Add photo" multiple onCaptured={(img) => queue.enqueue({ kind: 'reserve', docId: r.id }, img, 'append').then(() => undefined)} />
-        )}
         <div className="grid-cards">
+          {canEdit && queue && (
+            <AddPhotoTile className="card-photo" label="Add photo" onCaptured={(img) => queue.enqueue({ kind: 'reserve', docId: r.id }, img, 'append').then(() => undefined)} />
+          )}
           {pending && <img src={pending} alt="Uploading" className="card-photo" />}
           {[...(r.photos ?? [])].reverse().map((p) => (
             <StoredImage key={p.id} path={p.preview ?? p.original} alt="Reserve contents" className="card-photo" />
           ))}
         </div>
-        {!r.photos?.length && !pending && <Empty>No photos yet.</Empty>}
+        {!r.photos?.length && !pending && !canEdit && <Empty>No photos yet.</Empty>}
       </div>
     </section>
   );

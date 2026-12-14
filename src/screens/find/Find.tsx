@@ -14,6 +14,7 @@ import {
 } from '../../domain/search';
 import { StoredImage } from '../../media/StoredImage';
 import { Empty } from '../../ui/controls';
+import { PageHeader } from '../../ui/PageHeader';
 import { FACET_LABEL, FilterSheet, useFacetOptions } from './FilterSheet';
 import { ItemLocations } from './ItemLocations';
 
@@ -69,7 +70,7 @@ export function Find() {
 
   return (
     <section>
-      <h1>Find</h1>
+      <PageHeader title="Find" />
       <div className="find-bar">
         <input
           type="search"
@@ -157,40 +158,42 @@ export function Find() {
             <details key={g.packingGroupId ?? 'none'} className="pack" open>
               <summary>
                 <span className="pack__name">{pg?.name ?? 'No packing group'}</span>
-                <span className="muted">
+                <span className="pack__meta">
                   {g.count} item{g.count === 1 ? '' : 's'}
                   {pg?.retrieve ? ` · out: ${pg.retrieve}` : ''}
+                  {pg?.return ? ` · back: ${pg.return}` : ''}
                 </span>
               </summary>
-              {g.colors.map((c) => (
-                <div key={c.colorId ?? 'none'} className="color-group">
-                  <h3>
-                    {c.colorId ? termName(inv.vocab, 'colors', c.colorId) : 'No color'} <span className="muted">· {c.count}</span>
-                  </h3>
-                  {c.types.map((t) => (
-                    <div key={t.typeId ?? 'none'} className="type-group">
-                      <p className="eyebrow">{t.typeId ? termName(inv.vocab, 'types', t.typeId) : 'No type'}</p>
-                      <ul className="rows">
-                        {t.items.map(({ product: p, alsoUnder }) => (
-                          <li key={p.id} className="row row--find">
+              {g.colors.flatMap((c) =>
+                c.types.map((t) => (
+                  <div key={`${c.colorId ?? 'none'}-${t.typeId ?? 'none'}`} className="type-group">
+                    <p className="sub-group">
+                      <strong>{c.colorId ? termName(inv.vocab, 'colors', c.colorId) : 'No color'}</strong>
+                      {' · '}
+                      {t.typeId ? termName(inv.vocab, 'types', t.typeId) : 'Other'}
+                    </p>
+                    <ul className="rows">
+                      {t.items.map(({ product: p, alsoUnder }) => (
+                        <li key={p.id} className="row row--find">
+                          <Link to={`/items/${p.id}`} tabIndex={-1} aria-hidden="true">
                             <StoredImage path={p.photo?.thumb} alt="" />
-                            <div className="row__main">
-                              <Link className="row__title" to={`/items/${p.id}`}>
-                                {p.name}
-                              </Link>
-                              <div className="card__meta">
-                                {p.ownedQty} owned · {p.availableQty} available
-                                {alsoUnder.length > 0 && ` · also under ${alsoUnder.map((x) => termName(inv.vocab, 'colors', x)).join(', ')}`}
-                              </div>
-                              <ItemLocations holdings={holdingsByProduct.get(p.id) ?? []} highlight={highlight} />
+                          </Link>
+                          <div className="row__main">
+                            <Link className="row__title" to={`/items/${p.id}`}>
+                              {p.name}
+                            </Link>
+                            <div className="card__meta">
+                              {p.ownedQty} owned · {p.availableQty} available
+                              {alsoUnder.length > 0 && ` · also under ${alsoUnder.map((x) => termName(inv.vocab, 'colors', x)).join(', ')}`}
                             </div>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ))}
-                </div>
-              ))}
+                            <ItemLocations holdings={holdingsByProduct.get(p.id) ?? []} highlight={highlight} />
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )),
+              )}
             </details>
           );
         })

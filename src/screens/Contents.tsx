@@ -9,7 +9,7 @@ import { Empty } from '../ui/controls';
 import { ChangeSheet } from './ChangeSheet';
 
 /** What's in a tote or staging area, by product and status (R10, R14). */
-export function Contents({ locationId }: { locationId: string }) {
+export function Contents({ locationId, onAdd }: { locationId: string; onAdd?: () => void }) {
   const { holdings, productById } = useInventory();
   const { canEdit } = useAuth();
   const [changing, setChanging] = useState<{ productId: string; status: Status; qty: number } | null>(null);
@@ -19,7 +19,19 @@ export function Contents({ locationId }: { locationId: string }) {
     .filter((r) => r.p)
     .sort((a, b) => a.p!.name.localeCompare(b.p!.name) || a.h.status.localeCompare(b.h.status));
 
-  if (!rows.length) return <Empty>Nothing recorded here yet.</Empty>;
+  if (!rows.length)
+    return (
+      <Empty>
+        Nothing recorded here yet.
+        {onAdd && (
+          <div>
+            <button className="btn" onClick={onAdd}>
+              Add the first item
+            </button>
+          </div>
+        )}
+      </Empty>
+    );
   return (
     <>
       <ul className="rows">

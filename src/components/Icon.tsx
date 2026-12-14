@@ -1,9 +1,9 @@
-export type IconName = 'search' | 'tote' | 'receipt' | 'table' | 'settings';
+export type IconName = 'search' | 'tote' | 'receipt' | 'table' | 'settings' | 'camera' | 'plus' | 'chevron' | 'image' | 'filter';
 
 /** Thin-line icons drawn to sit quietly beside the serif type. */
-export function Icon({ name }: { name: IconName }) {
+export function Icon({ name, size }: { name: IconName; size?: number }) {
   return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
+    <svg viewBox="0 0 24 24" aria-hidden="true" width={size} height={size} className="icon">
       {PATHS[name]}
     </svg>
   );
@@ -42,4 +42,20 @@ const PATHS: Record<IconName, React.ReactNode> = {
       <path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" />
     </>
   ),
+  camera: (
+    <>
+      <path d="M3.5 8.5A1.5 1.5 0 0 1 5 7h2.5l1.5-2h6l1.5 2H19a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z" />
+      <circle cx="12" cy="13" r="3.5" />
+    </>
+  ),
+  plus: <path d="M12 5v14M5 12h14" />,
+  chevron: <path d="M9 6l6 6-6 6" />,
+  image: (
+    <>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="1.5" />
+      <circle cx="9" cy="10" r="1.8" />
+      <path d="M4 17l5-4.5 4 3.5 3-2.5 4.5 3.5" />
+    </>
+  ),
+  filter: <path d="M4 6h16M7 12h10M10 18h4" />,
 };

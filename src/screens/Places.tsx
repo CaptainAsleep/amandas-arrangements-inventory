@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
 import { useInventory } from '../data/InventoryProvider';
 import { placeDescendants, placePath, type Place } from '../data/model';
 import { addPlace, removePlace, updatePlace } from '../data/ops';
 import { useAuth } from '../lib/auth';
 import { Empty } from '../ui/controls';
+import { PageHeader } from '../ui/PageHeader';
 
 /** Storage places at any level of detail (answer 5): unit › wall › shelf. */
 export function Places() {
@@ -42,11 +42,7 @@ export function Places() {
 
   return (
     <section>
-      <p className="eyebrow" style={{ margin: 0 }}>
-        <Link to="/settings">Settings</Link>
-      </p>
-      <h1>Storage places</h1>
-      <p className="muted">As broad or as specific as you like. Totes can be given a place after they’re packed.</p>
+      <PageHeader back={{ to: '/settings', label: 'Settings' }} title="Storage places" subtitle="As broad or as specific as you like. Totes can be given a place after they’re packed." />
       {error && <p className="form-error">{error}</p>}
       {places.length ? <ul className="place-tree">{children(null).map((p) => node(p, 0))}</ul> : <Empty>No places yet.</Empty>}
       {canEdit && (
@@ -88,7 +84,7 @@ function PlaceRow(props: {
         <strong>{place.name}</strong>
         <span className="muted">{props.totes ? `${props.totes} tote${props.totes === 1 ? '' : 's'}` : ''}</span>
         {canEdit && (
-          <button className="btn btn--quiet btn--small" onClick={() => setOpen(!open)} aria-expanded={open}>
+          <button className="text-btn" onClick={() => setOpen(!open)} aria-expanded={open}>
             {open ? 'Close' : 'Edit'}
           </button>
         )}

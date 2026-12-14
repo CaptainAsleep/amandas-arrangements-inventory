@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getDownloadURL, ref } from 'firebase/storage';
 import { getFirebase } from '../lib/firebase';
+import { Icon } from '../components/Icon';
 
 const urlCache = new Map<string, Promise<string>>();
 
@@ -50,8 +51,8 @@ export function StoredImage({ path, localUrl, alt, className, width, height }: P
   const src = localUrl ?? url;
   if (!src) {
     return (
-      <div className={`img-placeholder ${className ?? ''}`} style={{ width, height }} role="img" aria-label={alt}>
-        {failed ? 'Photo unavailable' : path ? '' : 'No photo'}
+      <div className={`img-placeholder ${className ?? ''}`} style={{ width, height }} role="img" aria-label={failed ? 'Photo unavailable' : path ? alt : 'No photo'}>
+        {!path || failed ? <Icon name="image" size={22} /> : null}
       </div>
     );
   }

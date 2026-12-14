@@ -7,6 +7,9 @@ import { useAuth } from '../../lib/auth';
 import { StoredImage } from '../../media/StoredImage';
 import { Sheet } from '../../ui/Sheet';
 import { Empty, Field } from '../../ui/controls';
+import { PageHeader } from '../../ui/PageHeader';
+import { Icon } from '../../components/Icon';
+import { formatDate } from '../../lib/format';
 import { useAllLines, useReceipts } from './useReceipt';
 
 export function today(): string {
@@ -49,14 +52,16 @@ export function ReceiptsList() {
 
   return (
     <section>
-      <div className="page-head">
-        <h1>Receipts</h1>
-        {canEdit && (
-          <button className="btn" onClick={() => setCreating(true)}>
-            New receipt
-          </button>
-        )}
-      </div>
+      <PageHeader
+        title="Receipts"
+        actions={
+          canEdit && (
+            <button className="btn btn--small" onClick={() => setCreating(true)}>
+              New receipt
+            </button>
+          )
+        }
+      />
       <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Store, date, item, item number or amount" aria-label="Search receipts" />
       <div style={{ height: '1rem' }} />
       {receipts === null ? (
@@ -67,13 +72,19 @@ export function ReceiptsList() {
             const first = r.files?.[0];
             return (
               <li key={r.id} className="row">
-                {first?.thumb ? <StoredImage path={first.thumb} alt="" /> : <div className="img-placeholder">{first ? 'PDF' : ''}</div>}
+                {first?.thumb ? (
+                  <StoredImage path={first.thumb} alt="" />
+                ) : (
+                  <div className="img-placeholder" aria-label={first ? 'PDF receipt' : 'No photo'}>
+                    {first ? 'PDF' : <Icon name="receipt" size={24} />}
+                  </div>
+                )}
                 <div className="row__main">
                   <Link className="row__title" to={`/receipts/${r.id}`}>
                     {r.retailer || 'Unnamed store'}
                   </Link>
                   <div className="card__meta">
-                    {r.date ?? 'No date'}
+                    {r.date ? formatDate(r.date) : 'No date'}
                     {r.storeLocation ? ` · ${r.storeLocation}` : ''} · {formatMoney(r.totalCents)}
                   </div>
                 </div>
@@ -87,7 +98,16 @@ export function ReceiptsList() {
           })}
         </ul>
       ) : (
-        <Empty>{q ? 'No receipt matches.' : 'No receipts yet.'}</Empty>
+        <Empty>
+          {q ? 'No receipt matches.' : 'No receipts yet.'}
+          {!q && canEdit && (
+            <div>
+              <button className="btn" onClick={() => setCreating(true)}>
+                Enter a receipt
+              </button>
+            </div>
+          )}
+        </Empty>
       )}
       {creating && <NewReceiptSheet onClose={() => setCreating(false)} />}
     </section>

@@ -1,13 +1,13 @@
 import { Link } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
+import { PageHeader } from '../ui/PageHeader';
 
 export function Settings() {
   const { state, signOut } = useAuth();
   const email = state.status === 'member' ? state.member.email : '';
   return (
     <section>
-      <p className="eyebrow">Settings</p>
-      <h1>Settings</h1>
+      <PageHeader title="Settings" />
       <ul className="link-list">
         <li>
           <Link to="/settings/lists">

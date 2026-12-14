@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { getDownloadURL, ref } from 'firebase/storage';
 import { useInventory } from '../../data/InventoryProvider';
@@ -6,7 +6,9 @@ import { syncReceiptSummary, updateReceipt, type ReceiptDoc } from '../../data/r
 import { formatMoney, lineState, lineTotal, parseMoney, remainingUnits, summarize, type ReceiptLine } from '../../domain/receipts';
 import { getFirebase } from '../../lib/firebase';
 import { useAuth } from '../../lib/auth';
-import { CaptureButton } from '../../media/CaptureButton';
+import { AddPhotoTile } from '../../media/AddPhotoTile';
+import { PageHeader } from '../../ui/PageHeader';
+import { formatDate, plural } from '../../lib/format';
 import { StoredImage } from '../../media/StoredImage';
 import { useUploads } from '../../media/UploadsProvider';
 import type { StoredPhoto } from '../../media/queue';
@@ -46,72 +48,51 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
   const shown = onlyOpen ? lines.filter((l) => lineState(l) !== 'resolved') : lines;
   const selected = lines.find((l) => l.id === openLine) ?? null;
 
+  const totalRows: [string, string][] = (
+    [
+      ['Inventory', s.inventoryCents ? formatMoney(s.inventoryCents) : ''],
+      ['Supplies', s.suppliesCents ? formatMoney(s.suppliesCents) : ''],
+      ['Personal (excluded)', s.personalCents ? formatMoney(s.personalCents) : ''],
+      ['Receipt discount', r.discountCents ? `−${formatMoney(r.discountCents)}` : ''],
+      ['Tax', r.taxCents !== null ? formatMoney(r.taxCents) : ''],
+      ['Printed total', r.totalCents !== null ? formatMoney(r.totalCents) : ''],
+    ] as [string, string][]
+  ).filter(([, v]) => v);
+
   return (
     <section>
-      <p className="eyebrow" style={{ margin: 0 }}>
-        <Link to="/receipts">Receipts</Link>
-      </p>
-      <div className="page-head">
-        <div>
-          <h1>{r.retailer || 'Unnamed store'}</h1>
-          <p className="muted" style={{ margin: 0 }}>
-            {r.date ?? 'No date'}
-            {r.storeLocation ? ` · ${r.storeLocation}` : ''}
-          </p>
-        </div>
-        {canEdit && (
-          <button className="btn btn--quiet btn--small" onClick={() => setEditing(true)}>
-            Edit totals
-          </button>
-        )}
-      </div>
+      <PageHeader
+        back={{ to: '/receipts', label: 'Receipts' }}
+        title={r.retailer || 'Unnamed store'}
+        subtitle={[r.date ? formatDate(r.date) : 'No date', r.storeLocation].filter(Boolean).join(' · ')}
+        actions={
+          canEdit && (
+            <button className="btn btn--quiet btn--small" onClick={() => setEditing(true)}>
+              Edit
+            </button>
+          )
+        }
+      />
 
-      <div className="receipt-files">
+      <div className="file-strip" aria-label="Receipt pages">
         {pending && <img className="receipt-file" src={pending} alt="Receipt uploading" />}
         {(r.files ?? []).map((f) => (
           <ReceiptFile key={f.id} f={f} />
         ))}
-        {!r.files?.length && !pending && <p className="muted">No photo yet. The original is kept full size so it stays readable.</p>}
-      </div>
-      {canEdit && queue && (
-        <CaptureButton
-          label={r.files?.length ? 'Add another page' : 'Photograph receipt'}
-          allowPdf
-          multiple
-          onCaptured={(img) =>
-            queue.enqueue({ kind: 'receipt', docId: r.id, receipt: { date: r.date ?? '', retailer: r.retailer } }, img, 'append').then(() => undefined)
-          }
-        />
-      )}
-
-      <div className="check-card">
-        <dl className="facts">
-          <dt>Inventory lines</dt>
-          <dd>{formatMoney(s.inventoryCents)}</dd>
-          <dt>Supplies</dt>
-          <dd>{formatMoney(s.suppliesCents)}</dd>
-          <dt>Personal (excluded)</dt>
-          <dd>{formatMoney(s.personalCents)}</dd>
-          {r.discountCents ? (
-            <>
-              <dt>Receipt discount</dt>
-              <dd>−{formatMoney(r.discountCents)}</dd>
-            </>
-          ) : null}
-          <dt>Tax</dt>
-          <dd>{formatMoney(r.taxCents)}</dd>
-          <dt>Printed total</dt>
-          <dd>{formatMoney(r.totalCents)}</dd>
-        </dl>
-        {s.unknownAmountLines > 0 && <p className="muted">{s.unknownAmountLines} line{s.unknownAmountLines === 1 ? ' has' : 's have'} no amount yet.</p>}
-        {s.differenceCents !== null && s.differenceCents !== 0 && (
-          <p className="form-error">Lines differ from the printed total by {formatMoney(s.differenceCents)}. A line may be missing or mistyped.</p>
+        {canEdit && queue && (
+          <AddPhotoTile
+            label={r.files?.length || pending ? 'Add page' : 'Photograph receipt'}
+            allowPdf
+            className={r.files?.length || pending ? '' : 'file-add--wide'}
+            onCaptured={(img) =>
+              queue.enqueue({ kind: 'receipt', docId: r.id, receipt: { date: r.date ?? '', retailer: r.retailer } }, img, 'append').then(() => undefined)
+            }
+          />
         )}
-        {s.differenceCents === 0 && <p className="muted">Lines match the printed total.</p>}
-        {s.unallocated && <p className="muted">Receipt-level tax and discounts are kept as printed and not yet spread across items.</p>}
+        {!r.files?.length && !pending && !canEdit && <p className="muted">No photo of this receipt.</p>}
       </div>
 
-      <div className="section">
+      <div className="section" style={{ marginTop: '1rem' }}>
         <h2>
           Checklist
           {canEdit && (
@@ -120,14 +101,16 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
             </button>
           )}
         </h2>
-        <p className="muted" style={{ marginTop: 0 }}>
-          {s.lines ? (s.openLines ? `${s.openLines} of ${s.lines} lines to finish · ${s.remainingUnits} pieces to place` : 'Every line is finished.') : 'Add each line from the receipt.'}
-          {s.lines > 0 && (
-            <label className="check" style={{ display: 'inline-flex', marginLeft: '0.75rem', minHeight: 0 }}>
-              <input type="checkbox" checked={onlyOpen} onChange={(e) => setOnlyOpen(e.target.checked)} /> Only open lines
+        <div className="checklist-meta">
+          <span className="muted">
+            {s.lines ? (s.openLines ? `${s.openLines} of ${s.lines} lines to finish · ${plural(s.remainingUnits, 'piece')} to place` : 'Every line is finished.') : 'Add each line from the receipt.'}
+          </span>
+          {s.lines > 0 && s.openLines > 0 && s.openLines < s.lines && (
+            <label className="check check--small">
+              <input type="checkbox" checked={onlyOpen} onChange={(e) => setOnlyOpen(e.target.checked)} /> Open only
             </label>
           )}
-        </p>
+        </div>
         {shown.length ? (
           <ul className="rows">
             {shown.map((l) => {
@@ -161,9 +144,47 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
             })}
           </ul>
         ) : (
-          <Empty>{onlyOpen ? 'Nothing left to do.' : 'No lines yet.'}</Empty>
+          <Empty>
+            {onlyOpen ? 'Nothing left to do.' : 'No lines yet.'}
+            {!onlyOpen && canEdit && (
+              <div>
+                <button className="btn" onClick={() => setAdding(true)}>
+                  Add the first line
+                </button>
+              </div>
+            )}
+          </Empty>
         )}
       </div>
+
+      {(totalRows.length > 0 || s.lines > 0) && (
+        <div className="section">
+          <h2>Totals</h2>
+          {totalRows.length > 0 && (
+            <dl className="facts">
+              {totalRows.map(([k, v]) => (
+                <Fragment key={k}>
+                  <dt>{k}</dt>
+                  <dd>{v}</dd>
+                </Fragment>
+              ))}
+            </dl>
+          )}
+          {s.unknownAmountLines > 0 && <p className="muted">{s.unknownAmountLines} line{s.unknownAmountLines === 1 ? ' has' : 's have'} no amount yet.</p>}
+          {s.differenceCents !== null && s.differenceCents !== 0 && (
+            <p className="notice notice--warn">
+              Lines differ from the printed total by {formatMoney(Math.abs(s.differenceCents))}. A line may be missing or mistyped.
+            </p>
+          )}
+          {s.differenceCents === 0 && <p className="muted">✓ Lines match the printed total.</p>}
+          {s.unallocated && <p className="muted">Tax and receipt discounts are kept as printed, not yet spread across items.</p>}
+          {r.totalCents === null && canEdit && (
+            <button className="link-button" onClick={() => setEditing(true)}>
+              Add the printed total to check the lines
+            </button>
+          )}
+        </div>
+      )}
 
       {editing && <ReceiptEditSheet r={r} onClose={() => setEditing(false)} />}
       {adding && <LineEditSheet receiptId={r.id} seq={(lines.at(-1)?.seq ?? 0) + 1} onClose={() => setAdding(false)} />}

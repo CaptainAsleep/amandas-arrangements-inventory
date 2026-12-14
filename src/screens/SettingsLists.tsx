@@ -7,6 +7,7 @@ import { useAuth } from '../lib/auth';
 import { ChipPicker } from '../ui/ChipPicker';
 import { Sheet } from '../ui/Sheet';
 import { Field } from '../ui/controls';
+import { PageHeader } from '../ui/PageHeader';
 
 export const LISTS: { key: VocabListKey; label: string; hint: string }[] = [
   { key: 'packingGroups', label: 'Packing groups', hint: 'What’s packed together, by when it comes out and goes back.' },
@@ -23,10 +24,7 @@ export function SettingsListsIndex() {
   const { vocab } = useInventory();
   return (
     <section>
-      <p className="eyebrow" style={{ margin: 0 }}>
-        <Link to="/settings">Settings</Link>
-      </p>
-      <h1>Word lists</h1>
+      <PageHeader back={{ to: '/settings', label: 'Settings' }} title="Word lists" />
       <ul className="link-list">
         {LISTS.map((l) => (
           <li key={l.key}>
@@ -68,33 +66,20 @@ export function SettingsList() {
 
   const row = (t: Term) => (
     <li key={t.id} className="term-row">
-      {canEdit ? (
-        <input
-          type="text"
-          defaultValue={t.name}
-          aria-label={`Rename ${t.name}`}
-          onBlur={(e) => {
-            const v = e.target.value.trim();
-            if (v && v !== t.name) void updateVocabTerm(db, vocab, key, t.id, { name: v });
-            else e.target.value = t.name;
-          }}
-        />
-      ) : (
-        <span>{t.name}</span>
-      )}
+      {canEdit ? <TermName term={t} onRename={(v) => void updateVocabTerm(db, vocab, key, t.id, { name: v })} /> : <span className="term-name">{t.name}</span>}
       {canEdit && (
         <div className="term-row__actions">
           {key === 'packingGroups' && t.active && (
-            <button className="btn btn--quiet btn--small" onClick={() => setEditingGroup(t as PackingGroup)}>
+            <button className="text-btn" onClick={() => setEditingGroup(t as PackingGroup)}>
               Timing
             </button>
           )}
           {t.active && (
-            <button className="btn btn--quiet btn--small" onClick={() => setMerging(t)}>
+            <button className="text-btn" onClick={() => setMerging(t)}>
               Merge
             </button>
           )}
-          <button className="btn btn--quiet btn--small" onClick={() => void updateVocabTerm(db, vocab, key, t.id, { active: !t.active })}>
+          <button className="text-btn" onClick={() => void updateVocabTerm(db, vocab, key, t.id, { active: !t.active })}>
             {t.active ? 'Hide' : 'Use again'}
           </button>
         </div>
@@ -104,12 +89,8 @@ export function SettingsList() {
 
   return (
     <section>
-      <p className="eyebrow" style={{ margin: 0 }}>
-        <Link to="/settings/lists">Word lists</Link>
-      </p>
-      <h1>{meta.label}</h1>
-      {meta.hint && <p className="muted">{meta.hint}</p>}
-      <p className="muted">Renaming changes the name everywhere it’s used. Hidden terms stay on items that already have them.</p>
+      <PageHeader back={{ to: '/settings/lists', label: 'Word lists' }} title={meta.label} subtitle={meta.hint || undefined} />
+      <p className="muted">Tap a name to rename it everywhere. Hidden terms stay on items that already have them.</p>
       {canEdit && (
         <div className="chips__add" style={{ margin: '1rem 0' }}>
           <input type="text" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Add a new one" onKeyDown={(e) => e.key === 'Enter' && void add()} aria-label="New term" />
@@ -226,5 +207,32 @@ function GroupSheet({ group, onClose }: { group: PackingGroup; onClose: () => vo
       <ChipPicker label="Seasons" options={vocab.seasons} value={seasons} onChange={setSeasons} />
       <ChipPicker label="Holidays" options={vocab.holidays} value={holidays} onChange={setHolidays} />
     </Sheet>
+  );
+}
+
+function TermName({ term, onRename }: { term: Term; onRename: (name: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  if (!editing)
+    return (
+      <button type="button" className="term-name" onClick={() => setEditing(true)} aria-label={`Rename ${term.name}`}>
+        {term.name}
+      </button>
+    );
+  return (
+    <input
+      type="text"
+      defaultValue={term.name}
+      autoFocus
+      aria-label={`New name for ${term.name}`}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+        if (e.key === 'Escape') setEditing(false);
+      }}
+      onBlur={(e) => {
+        const v = e.target.value.trim();
+        if (v && v !== term.name) onRename(v);
+        setEditing(false);
+      }}
+    />
   );
 }
