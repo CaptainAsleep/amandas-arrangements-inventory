@@ -29,9 +29,9 @@ service firebase.storage {
     }
 
     match /{area}/{path=**} {
-      allow read: if area in ['receipts', 'products', 'locations'] && isMember();
-      allow create, update: if area in ['receipts', 'products', 'locations'] && isEditor() && isAllowedUpload();
-      allow delete: if area in ['receipts', 'products', 'locations'] && isEditor();
+      allow read: if area in ['receipts', 'products', 'locations', 'reserves'] && isMember();
+      allow create, update: if area in ['receipts', 'products', 'locations', 'reserves'] && isEditor() && isAllowedUpload();
+      allow delete: if area in ['receipts', 'products', 'locations', 'reserves'] && isEditor();
     }
   }
 }

@@ -5,8 +5,8 @@ rules_version = '2';
 //   Members can read app data. Only editors can write it.
 //   In prod Amanda is the only editor; Michael is a viewer.
 //
-// M1 adds per-collection invariants (create-only movements, non-negative
-// holdings, versioned edits). Until then the app collections share one rule.
+// Stock collections (movements, holdings, acquisitions, retirements, products)
+// have their own rules below; everything else shares the general rule.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -29,12 +29,19 @@ service cloud.firestore {
       return isMember() && get(memberPath()).data.role == 'editor';
     }
 
-    // Collections the app is allowed to use. Anything else is denied.
-    function isAppCollection(name) {
-      return name in [
-        'settings', 'places', 'locations', 'products', 'holdings',
-        'acquisitions', 'receipts', 'movements', 'sessions'
-      ];
+    // A stock write is "ledgered" when the movement named in its lastOp is
+    // created in this same batch. That ties every quantity, purchase-lot and
+    // retirement change to exactly one new ledger entry, and makes a re-sent
+    // operation (double tap, retry) fail as a whole.
+    function ledgered() {
+      let op = request.resource.data.lastOp;
+      return op is string
+        && existsAfter(/databases/$(database)/documents/movements/$(op))
+        && !exists(/databases/$(database)/documents/movements/$(op));
+    }
+
+    function isNonNegInt(v) {
+      return v is int && v >= 0;
     }
 
     match /members/{email} {
@@ -44,9 +51,61 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // ----- Ledger and stock (see src/domain/stock.ts) -----
+
+    match /movements/{opId} {
+      allow read: if isMember();
+      allow create: if isEditor() && request.resource.data.by == request.auth.token.email.lower();
+      allow update, delete: if false;
+    }
+
+    match /holdings/{id} {
+      allow read: if isMember();
+      allow create, update: if isEditor() && ledgered()
+        && isNonNegInt(request.resource.data.qty)
+        && id == request.resource.data.productId + '__' + request.resource.data.locationId + '__' + request.resource.data.status
+        && request.resource.data.status in ['available', 'damaged', 'unavailable', 'deployed'];
+      allow delete: if false;
+    }
+
+    match /acquisitions/{id} {
+      allow read: if isMember();
+      allow create, update: if isEditor() && ledgered() && isNonNegInt(request.resource.data.units);
+      allow delete: if false;
+    }
+
+    match /retirements/{id} {
+      allow read: if isMember();
+      allow create, update: if isEditor() && ledgered() && isNonNegInt(request.resource.data.qty);
+      allow delete: if false;
+    }
+
+    match /products/{id} {
+      allow read: if isMember();
+      allow create: if isEditor()
+        && request.resource.data.ownedQty == 0
+        && request.resource.data.availableQty == 0;
+      // Descriptive edits are free; stock counters move only with a ledger entry.
+      allow update: if isEditor()
+        && isNonNegInt(request.resource.data.ownedQty)
+        && isNonNegInt(request.resource.data.availableQty)
+        && request.resource.data.availableQty <= request.resource.data.ownedQty
+        && ((request.resource.data.ownedQty == resource.data.ownedQty
+              && request.resource.data.availableQty == resource.data.availableQty)
+            || ledgered());
+      // Products are retired, never deleted (clarification 2C).
+      allow delete: if false;
+    }
+
+    // ----- Everything else the app stores -----
+
+    function isGeneralCollection(name) {
+      return name in ['settings', 'places', 'locations', 'reserves', 'receipts', 'sessions'];
+    }
+
     match /{collection}/{document=**} {
-      allow read: if isAppCollection(collection) && isMember();
-      allow write: if isAppCollection(collection) && isEditor();
+      allow read: if isGeneralCollection(collection) && isMember();
+      allow write: if isGeneralCollection(collection) && isEditor();
     }
   }
 }

@@ -39,7 +39,7 @@ beforeEach(async () => {
     const db = ctx.firestore();
     await setDoc(doc(db, 'members', EDITOR), { role: 'editor', name: 'Amanda' });
     await setDoc(doc(db, 'members', VIEWER), { role: 'viewer', name: 'Michael' });
-    await setDoc(doc(db, 'products', 'p1'), { name: 'Sunflower stem' });
+    await setDoc(doc(db, 'products', 'p1'), { name: 'Sunflower stem', ownedQty: 0, availableQty: 0 });
   });
 });
 
@@ -67,16 +67,16 @@ describe('app data', () => {
   it('editor can read and write', async () => {
     const db = as(EDITOR).firestore();
     await assertSucceeds(getDoc(doc(db, 'products', 'p1')));
-    await assertSucceeds(setDoc(doc(db, 'products', 'p2'), { name: 'Holly pick' }));
+    await assertSucceeds(setDoc(doc(db, 'locations', 't1'), { code: '001', kind: 'tote' }));
     await assertSucceeds(setDoc(doc(db, 'receipts', 'r1', 'lines', 'l1'), { description: 'Ornaments 50pk' }));
-    await assertSucceeds(deleteDoc(doc(db, 'products', 'p2')));
+    await assertSucceeds(deleteDoc(doc(db, 'locations', 't1')));
   });
 
   it('viewer can read but not write (Michael cannot change live data)', async () => {
     const db = as(VIEWER).firestore();
     await assertSucceeds(getDoc(doc(db, 'products', 'p1')));
-    await assertFails(setDoc(doc(db, 'products', 'p2'), { name: 'x' }));
-    await assertFails(setDoc(doc(db, 'products', 'p1'), { name: 'changed' }));
+    await assertFails(setDoc(doc(db, 'locations', 't2'), { code: '002' }));
+    await assertFails(setDoc(doc(db, 'products', 'p1'), { name: 'changed', ownedQty: 0, availableQty: 0 }));
     await assertFails(deleteDoc(doc(db, 'products', 'p1')));
   });
 
