@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { findOpportunities } from '../domain/consolidate';
 import { Link, useNavigate } from 'react-router-dom';
 import { useInventory } from '../data/InventoryProvider';
 import { FULLNESS, placePath } from '../data/model';
@@ -11,7 +12,7 @@ import { Icon } from '../components/Icon';
 import { plural } from '../lib/format';
 
 export function Totes() {
-  const { db, ready, locations, placeById, holdings, vocab } = useInventory();
+  const { db, ready, locations, placeById, holdings, vocab, products } = useInventory();
   const { canEdit } = useAuth();
   const navigate = useNavigate();
   const [q, setQ] = useState('');
@@ -20,6 +21,8 @@ export function Totes() {
     .filter((l) => l.kind === 'tote' && l.status === 'active')
     .filter((l) => !q || `${l.code} ${l.label} ${l.description}`.toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => a.code.localeCompare(b.code));
+
+  const suggestions = useMemo(() => findOpportunities(products, holdings, locations).length, [products, holdings, locations]);
 
   async function add() {
     if (!db) return;
@@ -34,11 +37,18 @@ export function Totes() {
       <PageHeader
         title="Totes"
         actions={
-          canEdit && (
-            <button className="btn btn--small" disabled={busy || !ready} onClick={() => void add()}>
-              New tote
-            </button>
-          )
+          <>
+            {suggestions > 0 && (
+              <Link className="btn btn--quiet btn--small" to="/consolidate">
+                Consolidate · {suggestions}
+              </Link>
+            )}
+            {canEdit && (
+              <button className="btn btn--small" disabled={busy || !ready} onClick={() => void add()}>
+                New tote
+              </button>
+            )}
+          </>
         }
       />
       {locations.some((l) => l.kind === 'tote') && (

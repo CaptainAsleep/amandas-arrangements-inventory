@@ -22,14 +22,29 @@ function today(): string {
  * Move some or all of a quantity, change its status, or retire it (R08,
  * clarifications 2A–2C). Nothing changes until Amanda confirms.
  */
-export function ChangeSheet({ productId, locationId, status, max, onClose }: { productId: string; locationId: string; status: Status; max: number; onClose: () => void }) {
+export function ChangeSheet({
+  productId,
+  locationId,
+  status,
+  max,
+  onClose,
+  defaultDest = '',
+}: {
+  productId: string;
+  locationId: string;
+  status: Status;
+  max: number;
+  onClose: () => void;
+  /** Pre-chosen destination (e.g. a consolidation suggestion). Amanda can change it. */
+  defaultDest?: string;
+}) {
   const { db, productById, locationById } = useInventory();
   const actor = useActor();
   const product = productById.get(productId);
   const here = locationById.get(locationId);
   const [action, setAction] = useState<Action>('move');
   const [qty, setQty] = useState(max);
-  const [dest, setDest] = useState('');
+  const [dest, setDest] = useState(defaultDest);
   const [toStatus, setToStatus] = useState<Status>(status === 'available' ? 'damaged' : 'available');
   const [keepStatus, setKeepStatus] = useState(true);
   const [reason, setReason] = useState(REASONS[0]!);

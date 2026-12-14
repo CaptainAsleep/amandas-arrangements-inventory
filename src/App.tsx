@@ -19,6 +19,7 @@ import { Staging } from './screens/Staging';
 import { ReserveList, ReservePage } from './screens/Reserve';
 import { SettingsList, SettingsListsIndex } from './screens/SettingsLists';
 import { Places } from './screens/Places';
+import { Consolidate } from './screens/Consolidate';
 import { UploadsProvider } from './media/UploadsProvider';
 import { InventoryProvider } from './data/InventoryProvider';
 
@@ -40,6 +41,7 @@ export function App() {
             <Route path="items/:id" element={<ProductPage />} />
             <Route path="totes" element={<Totes />} />
             <Route path="totes/:code" element={<LocationPage kind="tote" />} />
+            <Route path="consolidate" element={<Consolidate />} />
             <Route path="staging" element={<Staging />} />
             <Route path="staging/:id" element={<LocationPage kind="staging" />} />
             <Route path="reserve" element={<ReserveList />} />
