@@ -1,11 +1,26 @@
 import { Link } from 'react-router-dom';
+import { useAuth } from '../lib/auth';
 
 export function Settings() {
+  const { state, signOut } = useAuth();
+  const email = state.status === 'member' ? state.member.email : '';
   return (
     <section>
       <p className="eyebrow">Settings</p>
       <h1>Settings</h1>
       <ul className="link-list">
+        <li>
+          <Link to="/settings/lists">
+            <strong>Word lists</strong>
+            <span className="muted">Packing groups, types, design roles, characteristics, colors, seasons, holidays.</span>
+          </Link>
+        </li>
+        <li>
+          <Link to="/settings/places">
+            <strong>Storage places</strong>
+            <span className="muted">Storage unit, walls, shelves: as specific as you like.</span>
+          </Link>
+        </li>
         <li>
           <Link to="/settings/photo-check">
             <strong>Photo check</strong>
@@ -14,12 +29,16 @@ export function Settings() {
         </li>
       </ul>
       <div className="placeholder" style={{ marginTop: '1.5rem' }}>
-        <p className="eyebrow" style={{ margin: 0 }}>Coming in M3</p>
+        <p className="eyebrow" style={{ margin: 0 }}>Coming later</p>
         <ul>
-          <li>Word lists: categories, types, design roles, characteristics, colors, seasons, holidays, packing groups</li>
-          <li>Storage places</li>
           <li>Export everything</li>
         </ul>
+      </div>
+      <div className="settings-signout">
+        <p className="muted">Signed in as {email}</p>
+        <button className="btn btn--quiet" onClick={() => void signOut()}>
+          Sign out
+        </button>
       </div>
     </section>
   );

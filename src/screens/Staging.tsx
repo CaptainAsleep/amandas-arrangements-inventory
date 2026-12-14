@@ -1,0 +1,57 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useInventory } from '../data/InventoryProvider';
+import { createStaging } from '../data/ops';
+import { useAuth } from '../lib/auth';
+import { Empty } from '../ui/controls';
+
+/** R09: named temporary places such as the sorting table. */
+export function Staging() {
+  const { db, ready, locations, holdings } = useInventory();
+  const { canEdit } = useAuth();
+  const [name, setName] = useState('');
+  const areas = locations.filter((l) => l.kind === 'staging' && l.status === 'active').sort((a, b) => a.label.localeCompare(b.label));
+
+  async function add() {
+    if (!db || !name.trim()) return;
+    await createStaging(db, name);
+    setName('');
+  }
+
+  return (
+    <section>
+      <h1>Staging</h1>
+      <p className="muted">Temporary places for pieces waiting for a tote. Everything here can be found and moved any time.</p>
+      {!ready ? (
+        <p className="muted">Loading…</p>
+      ) : areas.length ? (
+        <ul className="link-list">
+          {areas.map((a) => {
+            const pieces = holdings.filter((h) => h.locationId === a.id).reduce((n, h) => n + h.qty, 0);
+            const kinds = new Set(holdings.filter((h) => h.locationId === a.id).map((h) => h.productId)).size;
+            return (
+              <li key={a.id}>
+                <Link to={`/staging/${a.id}`}>
+                  <strong>{a.label}</strong>
+                  <span className="muted">
+                    {pieces} piece{pieces === 1 ? '' : 's'} · {kinds} item{kinds === 1 ? '' : 's'}
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <Empty>No staging areas yet.</Empty>
+      )}
+      {canEdit && (
+        <div className="chips__add" style={{ marginTop: '1rem' }}>
+          <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Sorting table" aria-label="New staging area name" onKeyDown={(e) => e.key === 'Enter' && void add()} />
+          <button className="btn" disabled={!name.trim()} onClick={() => void add()}>
+            Add
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}

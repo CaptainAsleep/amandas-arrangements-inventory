@@ -109,3 +109,10 @@ export function useAuth(): AuthContextValue {
   if (!ctx) throw new Error('useAuth must be used inside <AuthProvider>');
   return ctx;
 }
+
+/** The signed-in editor as the stock operations need it, or null for viewers. */
+export function useActor(): { email: string } | null {
+  const { state, canEdit } = useAuth();
+  if (!canEdit || state.status !== 'member') return null;
+  return { email: state.member.email };
+}

@@ -1,0 +1,162 @@
+/**
+ * Non-stock writes: word lists, places, totes and staging areas, product
+ * details, Designer's Reserve. Stock quantities only ever change through
+ * src/domain/stock.ts.
+ */
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  increment,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+  type Firestore,
+} from 'firebase/firestore';
+import { addTerm, type PackingGroup, type Term, type Vocab, type VocabListKey } from '../domain/vocab';
+import { mergedFieldValue, nextToteCode, VOCAB_FIELDS, type Fullness, type Location, type Place, type Product, type Reserve } from './model';
+
+// ---------- word lists ----------
+
+async function saveList(db: Firestore, key: VocabListKey, list: Term[]): Promise<void> {
+  await updateDoc(doc(db, 'settings', 'vocab'), { [key]: list });
+}
+
+/** Adds (or reactivates) a term mid-entry and returns it. */
+export async function addVocabTerm(db: Firestore, vocab: Vocab, key: VocabListKey, name: string): Promise<Term> {
+  const extra =
+    key === 'packingGroups' ? ({ retrieve: '', return: '', match: { seasons: [], holidays: [] } } as Omit<PackingGroup, keyof Term>) : undefined;
+  const { list, term } = addTerm(vocab[key] as Term[], name, extra as never);
+  await saveList(db, key, list);
+  return term;
+}
+
+export async function updateVocabTerm(db: Firestore, vocab: Vocab, key: VocabListKey, id: string, patch: Partial<PackingGroup>): Promise<void> {
+  const list = (vocab[key] as Term[]).map((t) => (t.id === id ? { ...t, ...patch } : t));
+  await saveList(db, key, list);
+}
+
+/**
+ * Merges a duplicate term into another everywhere it's used (products and
+ * totes), then deactivates it with a pointer to where it went. History stays
+ * readable; nothing is deleted.
+ */
+export async function mergeVocabTerms(db: Firestore, vocab: Vocab, key: VocabListKey, from: string, to: string): Promise<number> {
+  if (from === to) return 0;
+  const { field, single } = VOCAB_FIELDS[key];
+  const targets = ['products', ...(key === 'packingGroups' ? ['locations'] : [])];
+  let changed = 0;
+  for (const col of targets) {
+    const q = single ? query(collection(db, col), where(field, '==', from)) : query(collection(db, col), where(field, 'array-contains', from));
+    const snap = await getDocs(q);
+    for (let i = 0; i < snap.docs.length; i += 400) {
+      const batch = writeBatch(db);
+      for (const d of snap.docs.slice(i, i + 400)) {
+        const upd = mergedFieldValue(d.data(), key, from, to);
+        if (upd) {
+          batch.update(d.ref, { [upd.field]: upd.value, updatedAt: serverTimestamp() });
+          changed++;
+        }
+      }
+      await batch.commit();
+    }
+  }
+  const list = (vocab[key] as Term[]).map((t) => (t.id === from ? { ...t, active: false, mergedInto: to } : t));
+  await saveList(db, key, list);
+  return changed;
+}
+
+// ---------- places ----------
+
+export async function addPlace(db: Firestore, name: string, parentId: string | null, sort: number): Promise<string> {
+  const ref = await addDoc(collection(db, 'places'), { name: name.trim(), parentId, sort });
+  return ref.id;
+}
+
+export async function updatePlace(db: Firestore, id: string, patch: Partial<Omit<Place, 'id'>>): Promise<void> {
+  await updateDoc(doc(db, 'places', id), patch);
+}
+
+/** Only empty places can be removed; anything stored there must move first. */
+export async function removePlace(db: Firestore, id: string, places: Place[], locations: Location[]): Promise<void> {
+  if (places.some((p) => p.parentId === id)) throw new Error('Move or remove the places inside it first.');
+  if (locations.some((l) => l.placeId === id)) throw new Error('Some totes are recorded here. Move them first.');
+  await deleteDoc(doc(db, 'places', id));
+}
+
+// ---------- totes and staging ----------
+
+export async function createTote(db: Firestore, existing: Location[], fields: Partial<Location> = {}): Promise<Location> {
+  const code = nextToteCode(existing);
+  const id = `tote-${code}`;
+  const tote: Omit<Location, 'id'> = {
+    kind: 'tote',
+    code,
+    label: '',
+    description: '',
+    placeId: null,
+    packingGroupId: null,
+    fullness: 0,
+    status: 'active',
+    changesSincePhoto: 0,
+    photoFullness: null,
+    ...fields,
+  };
+  await setDoc(doc(db, 'locations', id), { ...tote, createdAt: serverTimestamp() });
+  return { ...tote, id };
+}
+
+export async function createStaging(db: Firestore, label: string): Promise<string> {
+  const ref = await addDoc(collection(db, 'locations'), {
+    kind: 'staging',
+    code: '',
+    label: label.trim(),
+    description: '',
+    placeId: null,
+    packingGroupId: null,
+    fullness: 0,
+    status: 'active',
+    createdAt: serverTimestamp(),
+  });
+  return ref.id;
+}
+
+export async function updateLocation(db: Firestore, id: string, patch: Partial<Omit<Location, 'id'>>): Promise<void> {
+  await updateDoc(doc(db, 'locations', id), { ...patch, updatedAt: serverTimestamp() });
+}
+
+export async function setFullness(db: Firestore, id: string, fullness: Fullness): Promise<void> {
+  await updateLocation(db, id, { fullness });
+}
+
+/** Counts adds and removals toward the photo reminder (R11a). */
+export async function noteToteChange(db: Firestore, locationId: string): Promise<void> {
+  await updateDoc(doc(db, 'locations', locationId), { changesSincePhoto: increment(1) }).catch(() => undefined);
+}
+
+/** "Photo still represents contents" (R11a). */
+export async function confirmTotePhoto(db: Firestore, tote: Location): Promise<void> {
+  await updateLocation(db, tote.id, { photoConfirmedAt: new Date().toISOString(), changesSincePhoto: 0, photoFullness: tote.fullness });
+}
+
+// ---------- products ----------
+
+export async function updateProduct(db: Firestore, id: string, patch: Partial<Omit<Product, 'id' | 'ownedQty' | 'availableQty'>>): Promise<void> {
+  await updateDoc(doc(db, 'products', id), { ...patch, updatedAt: serverTimestamp() });
+}
+
+// ---------- Designer's Reserve ----------
+
+export async function createReserve(db: Firestore, fields: Omit<Reserve, 'id' | 'photos'>): Promise<string> {
+  const ref = await addDoc(collection(db, 'reserves'), { ...fields, photos: [], createdAt: serverTimestamp() });
+  return ref.id;
+}
+
+export async function updateReserve(db: Firestore, id: string, patch: Partial<Omit<Reserve, 'id'>>): Promise<void> {
+  await updateDoc(doc(db, 'reserves', id), { ...patch, updatedAt: serverTimestamp() });
+}
