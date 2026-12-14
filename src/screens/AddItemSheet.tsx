@@ -187,6 +187,7 @@ export function AddItemSheet({ locationId, onClose }: { locationId: string; onCl
 
       {step === 'new' && (
         <>
+          <p className="step-label">Step 1 of 2 · The item</p>
           {photo?.url ? (
             <img className="hero-photo" src={photo.url} alt="New item" />
           ) : (
@@ -214,6 +215,7 @@ export function AddItemSheet({ locationId, onClose }: { locationId: string; onCl
 
       {step === 'qty' && (
         <>
+          {!existing && <p className="step-label">Step 2 of 2 · How many and where from</p>}
           <p style={{ margin: 0 }}>
             <strong>{existing?.name ?? draft.name}</strong>
             {existing && <span className="muted"> · {existing.ownedQty} already owned</span>}

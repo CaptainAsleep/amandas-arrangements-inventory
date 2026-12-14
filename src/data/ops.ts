@@ -18,7 +18,7 @@ import {
   writeBatch,
   type Firestore,
 } from 'firebase/firestore';
-import { addTerm, type PackingGroup, type Term, type Vocab, type VocabListKey } from '../domain/vocab';
+import { addTerm, reorderTerms, type PackingGroup, type Term, type Vocab, type VocabListKey } from '../domain/vocab';
 import { mergedFieldValue, nextToteCode, VOCAB_FIELDS, type Fullness, type Location, type Place, type Product, type Reserve } from './model';
 
 // ---------- word lists ----------
@@ -39,6 +39,10 @@ export async function addVocabTerm(db: Firestore, vocab: Vocab, key: VocabListKe
 export async function updateVocabTerm(db: Firestore, vocab: Vocab, key: VocabListKey, id: string, patch: Partial<PackingGroup>): Promise<void> {
   const list = (vocab[key] as Term[]).map((t) => (t.id === id ? { ...t, ...patch } : t));
   await saveList(db, key, list);
+}
+
+export async function reorderVocabTerms(db: Firestore, vocab: Vocab, key: VocabListKey, fromId: string, toId: string): Promise<void> {
+  await saveList(db, key, reorderTerms(vocab[key] as Term[], fromId, toId));
 }
 
 /**

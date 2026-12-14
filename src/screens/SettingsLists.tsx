@@ -1,7 +1,11 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useInventory } from '../data/InventoryProvider';
-import { addVocabTerm, mergeVocabTerms, updateVocabTerm } from '../data/ops';
+import { addVocabTerm, mergeVocabTerms, reorderVocabTerms, updateVocabTerm } from '../data/ops';
+import { reorderTerms } from '../domain/vocab';
+import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
+import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 import type { PackingGroup, Term, VocabListKey } from '../domain/vocab';
 import { useAuth } from '../lib/auth';
 import { ChipPicker } from '../ui/ChipPicker';
@@ -53,8 +57,13 @@ export function SettingsList() {
   const [newName, setNewName] = useState('');
   const [merging, setMerging] = useState<Term | null>(null);
   const [editingGroup, setEditingGroup] = useState<PackingGroup | null>(null);
+  const [optimistic, setOptimistic] = useState<Term[] | null>(null);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
   if (!meta || !db) return <p>Unknown list. <Link to="/settings/lists">Back</Link></p>;
-  const list = vocab[key] as Term[];
+  const list = optimistic ?? (vocab[key] as Term[]);
   const active = list.filter((t) => t.active);
   const inactive = list.filter((t) => !t.active);
 
@@ -64,8 +73,16 @@ export function SettingsList() {
     setNewName('');
   }
 
-  const row = (t: Term) => (
-    <li key={t.id} className="term-row">
+  function onDragEnd(e: DragEndEvent) {
+    if (!db || !e.over || e.active.id === e.over.id) return;
+    const from = String(e.active.id);
+    const to = String(e.over.id);
+    setOptimistic(reorderTerms(list, from, to)); // move now, save behind it
+    void reorderVocabTerms(db, vocab, key, from, to).finally(() => setOptimistic(null));
+  }
+
+  const row = (t: Term, sortable = false) => (
+    <SortableRow key={t.id} id={t.id} enabled={canEdit && sortable} label={t.name}>
       {canEdit ? <TermName term={t} onRename={(v) => void updateVocabTerm(db, vocab, key, t.id, { name: v })} /> : <span className="term-name">{t.name}</span>}
       {canEdit && (
         <div className="term-row__actions">
@@ -84,7 +101,7 @@ export function SettingsList() {
           </button>
         </div>
       )}
-    </li>
+    </SortableRow>
   );
 
   return (
@@ -99,11 +116,16 @@ export function SettingsList() {
           </button>
         </div>
       )}
-      <ul className="term-list">{active.map(row)}</ul>
+      {canEdit && active.length > 1 && <p className="muted" style={{ marginTop: 0 }}>Drag ⠿ to reorder. The order here is the order everywhere: chips, filters and Find.</p>}
+      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+        <SortableContext items={active.map((t) => t.id)} strategy={verticalListSortingStrategy}>
+          <ul className="term-list">{active.map((t) => row(t, true))}</ul>
+        </SortableContext>
+      </DndContext>
       {inactive.length > 0 && (
         <>
           <h2 style={{ marginTop: '2rem' }}>Hidden</h2>
-          <ul className="term-list">{inactive.map(row)}</ul>
+          <ul className="term-list">{inactive.map((t) => row(t))}</ul>
         </>
       )}
       {merging && <MergeSheet listKey={key} from={merging} onClose={() => setMerging(null)} />}
@@ -234,5 +256,23 @@ function TermName({ term, onRename }: { term: Term; onRename: (name: string) => 
         setEditing(false);
       }}
     />
+  );
+}
+
+function SortableRow({ id, enabled, label, children }: { id: string; enabled: boolean; label: string; children: React.ReactNode }) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id, disabled: !enabled });
+  return (
+    <li
+      ref={setNodeRef}
+      className={`term-row ${isDragging ? 'term-row--dragging' : ''}`}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+    >
+      {enabled && (
+        <button type="button" className="drag-handle" ref={setActivatorNodeRef} {...attributes} {...listeners} aria-label={`Reorder ${label}`}>
+          <span aria-hidden="true">⠿</span>
+        </button>
+      )}
+      {children}
+    </li>
   );
 }

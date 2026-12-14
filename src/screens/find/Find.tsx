@@ -20,18 +20,42 @@ import { ItemLocations } from './ItemLocations';
 
 type View = 'groups' | 'photos';
 
+/** Amanda's preferred Find view, remembered on this device. */
+const VIEW_KEY = 'aa-find-view';
+function storedView(): View {
+  try {
+    return localStorage.getItem(VIEW_KEY) === 'photos' ? 'photos' : 'groups';
+  } catch {
+    return 'groups';
+  }
+}
+function rememberView(v: View) {
+  try {
+    localStorage.setItem(VIEW_KEY, v);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
 /** R12, R14–R16: search and browse the whole collection. */
 export function Find() {
   const inv = useInventory();
   const [params, setParams] = useSearchParams();
   const filters = useMemo(() => paramsToFilters(params), [params]);
-  const view: View = params.get('view') === 'photos' ? 'photos' : 'groups';
+  const [preferred, setPreferred] = useState<View>(storedView);
+  const view: View = (params.get('view') as View | null) ?? preferred;
   const [sheet, setSheet] = useState(false);
   const options = useFacetOptions();
 
   const setFilters = (f: Filters, v: View = view) => {
     const p = filtersToParams(f);
-    if (v === 'photos') p.set('view', 'photos');
+    if (v !== preferred) p.set('view', v);
+    setParams(p, { replace: true });
+  };
+  const setView = (v: View) => {
+    rememberView(v);
+    setPreferred(v);
+    const p = filtersToParams(filters);
     setParams(p, { replace: true });
   };
 
@@ -115,12 +139,15 @@ export function Find() {
         <span className="muted" role="status">
           {inv.ready ? `${results.length} item${results.length === 1 ? '' : 's'} · ${pieces} piece${pieces === 1 ? '' : 's'} owned` : 'Loading…'}
         </span>
-        <div className="seg" role="radiogroup" aria-label="View">
-          {(['groups', 'photos'] as View[]).map((v) => (
-            <button key={v} role="radio" aria-checked={view === v} className={view === v ? 'seg--on' : ''} onClick={() => setFilters(filters, v)}>
-              {v === 'groups' ? 'Groups' : 'Photos'}
-            </button>
-          ))}
+        <div className="view-by">
+          <span id="view-by-label">View by</span>
+          <div className="seg" role="radiogroup" aria-labelledby="view-by-label">
+            {(['groups', 'photos'] as View[]).map((v) => (
+              <button key={v} role="radio" aria-checked={view === v} className={view === v ? 'seg--on' : ''} onClick={() => setView(v)}>
+                {v === 'groups' ? 'Groups' : 'Photos'}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 

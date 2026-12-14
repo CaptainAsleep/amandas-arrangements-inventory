@@ -1,9 +1,9 @@
 /*
  * Brand tokens from the Amanda's Arrangements identity.
- * Headings: Cormorant Garamond. Body: EB Garamond, with lining tabular
- * numerals so counts line up and read cleanly on a phone.
- * --font-data is the one place to swap in a different face for dense data
- * if field testing shows the serif is hard to read at small sizes.
+ * Type roles (Michael, Dec 14):
+ *   --font-display  Cormorant Garamond: page titles, brand, big numbers
+ *   --font-title    EB Garamond: section titles, item and tote names, visual elements
+ *   --font-body     Inter: all content, labels, controls and data, especially small text
  */
 :root {
   --paper: #fcf9f1;
@@ -18,7 +18,8 @@
   --danger: #8a3b2e;
 
   --font-display: 'Cormorant Garamond', 'Times New Roman', serif;
-  --font-body: 'EB Garamond', Georgia, serif;
+  --font-title: 'EB Garamond', Georgia, serif;
+  --font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-data: var(--font-body);
 
   --radius: 10px;
@@ -47,8 +48,8 @@ body {
   background: var(--paper);
   color: var(--ink-soft);
   font-family: var(--font-body);
-  font-size: 18px;
-  line-height: 1.45;
+  font-size: 16px;
+  line-height: 1.5;
   font-variant-numeric: lining-nums tabular-nums;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
@@ -57,18 +58,22 @@ body {
 h1,
 h2,
 h3 {
-  font-family: var(--font-display);
+  font-family: var(--font-title);
   color: var(--ink);
   font-weight: 500;
   line-height: 1.15;
   margin: 0 0 0.4em;
 }
 h1 {
-  font-size: 2rem;
+  font-family: var(--font-display);
+  font-size: 2.1rem;
   font-style: italic;
 }
 h2 {
-  font-size: 1.5rem;
+  font-size: 1.4rem;
+}
+h3 {
+  font-size: 1.15rem;
 }
 
 a {
@@ -91,8 +96,9 @@ button {
   background: var(--gold-deep);
   color: var(--paper);
   font-family: var(--font-body);
-  font-size: 1.05rem;
-  letter-spacing: 0.02em;
+  font-size: 0.95rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
   cursor: pointer;
 }
 .btn:hover {
@@ -121,7 +127,8 @@ a:focus-visible,
 }
 .eyebrow {
   font-family: var(--font-body);
-  font-size: 0.78rem;
+  font-size: 0.72rem;
+  font-weight: 500;
   letter-spacing: 0.18em;
   text-transform: uppercase;
   color: var(--gold);

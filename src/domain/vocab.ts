@@ -130,3 +130,20 @@ export function addTerm<T extends Term>(list: T[], name: string, extra?: Omit<T,
   const term = { ...(extra as object), id, name: trimmed, active: true } as T;
   return { list: [...list, term], term };
 }
+
+/**
+ * Moves one term to another's position among the ACTIVE terms; hidden terms
+ * keep their relative order after them. Order drives chips, filters and the
+ * grouping order in Find.
+ */
+export function reorderTerms<T extends Term>(list: T[], fromId: string, toId: string): T[] {
+  const active = list.filter((t) => t.active);
+  const hidden = list.filter((t) => !t.active);
+  const from = active.findIndex((t) => t.id === fromId);
+  const to = active.findIndex((t) => t.id === toId);
+  if (from < 0 || to < 0 || from === to) return list;
+  const next = [...active];
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved!);
+  return [...next, ...hidden];
+}

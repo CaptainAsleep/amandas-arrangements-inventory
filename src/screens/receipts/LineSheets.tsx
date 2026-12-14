@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useInventory } from '../../data/InventoryProvider';
 import { locationName, type Product } from '../../data/model';
 import { classifyLine, deleteLine, matchLineToStock, placeFromLine, addLine, updateLine, type Placement, type ReceiptDoc } from '../../data/receiptOps';
@@ -223,6 +223,8 @@ function PlaceSheet({ receipt, line, onClose, onBack }: { receipt: ReceiptDoc; l
   const left = remainingUnits(line);
   const [product, setProduct] = useState<Product | null>(line.productId ? (productById.get(line.productId) ?? null) : null);
   const [creating, setCreating] = useState(false);
+  /** New items go in two steps: 1) the item itself, 2) where it goes. */
+  const [step, setStep] = useState<'item' | 'where'>('item');
   const [draft, setDraft] = useState<ProductDraft>({ ...EMPTY_DRAFT, name: titleCase(line.description) });
   const [photo, setPhoto] = useState<ProcessedImage | null>(null);
   const [rows, setRows] = useState<Placement[]>([{ locationId: '', qty: left, status: 'available' }]);
@@ -296,12 +298,21 @@ function PlaceSheet({ receipt, line, onClose, onBack }: { receipt: ReceiptDoc; l
     );
   }
 
+  const naming = creating && !product && step === 'item';
+  const placing = Boolean(product) || (creating && step === 'where');
   const footer = (
     <>
-      <button className="btn btn--quiet" onClick={creating ? () => setCreating(false) : onBack}>
+      <button
+        className="btn btn--quiet"
+        onClick={creating && step === 'where' ? () => setStep('item') : creating ? () => setCreating(false) : onBack}
+      >
         Back
       </button>
-      {product || creating ? (
+      {naming ? (
+        <button className="btn" disabled={!draft.name.trim()} onClick={() => setStep('where')}>
+          Next: where it goes
+        </button>
+      ) : placing ? (
         <button className="btn" disabled={busy} onClick={() => void place()}>
           {busy ? 'Saving…' : `Place ${total}`}
         </button>
@@ -320,15 +331,25 @@ function PlaceSheet({ receipt, line, onClose, onBack }: { receipt: ReceiptDoc; l
           <ProductPicker initial={line.description} onPick={setProduct} label="Is this an item you’ve cataloged before?" />
         </>
       )}
-      {creating && !product && (
+      {naming && (
         <>
+          <p className="step-label">Step 1 of 2 · The item</p>
+          {photo?.preview && <PreviewImg blob={photo.preview} />}
           <CaptureButton label={photo ? 'Retake photo' : 'Take photo'} onCaptured={(img) => setPhoto(img)} />
-          {photo && <p className="muted" style={{ margin: 0 }}>Photo ready.</p>}
           <ProductFields draft={draft} onChange={setDraft} />
         </>
       )}
-      {(product || creating) && (
+      {placing && (
         <>
+          {creating && !product && (
+            <>
+              <p className="step-label">Step 2 of 2 · Where it goes</p>
+              <p style={{ margin: 0 }}>
+                New item: <strong>{draft.name}</strong>
+                {photo ? ' · photo ready' : ' · no photo yet'}
+              </p>
+            </>
+          )}
           {product && (
             <p style={{ margin: 0 }}>
               As <strong>{product.name}</strong>{' '}
@@ -488,4 +509,10 @@ function titleCase(s: string): string {
   const t = s.trim();
   if (!t || t !== t.toUpperCase()) return t;
   return t.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function PreviewImg({ blob }: { blob: Blob }) {
+  const [url] = useState(() => URL.createObjectURL(blob));
+  useEffect(() => () => URL.revokeObjectURL(url), [url]);
+  return <img className="hero-photo" src={url} alt="New item" style={{ maxHeight: 220 }} />;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { STARTER_VOCAB, addTerm, slug, suggestPackingGroup } from '../src/domain/vocab';
+import { STARTER_VOCAB, addTerm, reorderTerms, slug, suggestPackingGroup } from '../src/domain/vocab';
 
 const groups = STARTER_VOCAB.packingGroups;
 const pick = (seasons: string[], holidays: string[]) => suggestPackingGroup(groups, { seasons, holidays })?.name ?? null;
@@ -47,5 +47,22 @@ describe('word lists', () => {
     const list = [{ id: 'sage', name: 'Sage', active: true }];
     const { term } = addTerm(list, 'Sage!');
     expect(term.id).toBe('sage-2');
+  });
+});
+
+describe('reordering (drag to reorder)', () => {
+  const list = [
+    { id: 'red', name: 'Red', active: true },
+    { id: 'old', name: 'Old', active: false },
+    { id: 'gold', name: 'Gold', active: true },
+    { id: 'sage', name: 'Sage', active: true },
+  ];
+  it('moves a term among the active ones and keeps hidden terms after them', () => {
+    expect(reorderTerms(list, 'sage', 'red').map((t) => t.id)).toEqual(['sage', 'red', 'gold', 'old']);
+    expect(reorderTerms(list, 'red', 'sage').map((t) => t.id)).toEqual(['gold', 'sage', 'red', 'old']);
+  });
+  it('ignores a drop on itself or on an unknown term', () => {
+    expect(reorderTerms(list, 'red', 'red')).toBe(list);
+    expect(reorderTerms(list, 'red', 'nope')).toBe(list);
   });
 });
