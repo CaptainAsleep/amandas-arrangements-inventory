@@ -13,7 +13,8 @@ import { useEmulator } from '../lib/env';
 import { EMPTY_READING, normalizeReading, type ReceiptReading } from './receiptReading';
 
 const MODEL = 'gemini-3.5-flash-lite';
-const LOCATION = 'us-central1';
+// The model is served from the global location; us-central1 returns 404 for it.
+const LOCATION = 'global';
 
 export type ReaderStatus = 'ready' | 'mock' | 'off';
 
