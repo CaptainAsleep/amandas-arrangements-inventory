@@ -1,0 +1,12 @@
+node_modules
+dist
+.env
+.env.local
+.env.*.local
+.emulator-data
+*-debug.log
+firebase-debug*.log
+firestore-debug.log
+ui-debug.log
+.DS_Store
+*.tsbuildinfo

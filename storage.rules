@@ -1,0 +1,37 @@
+rules_version = '2';
+
+// Mirrors firestore.rules: members read, editors write.
+// Uploads are limited to images and PDFs (receipts), up to 50 MB each so
+// full-resolution originals survive (R19).
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function memberDoc() {
+      return /databases/(default)/documents/members/$(request.auth.token.email.lower());
+    }
+
+    function isMember() {
+      return request.auth != null
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true
+        && firestore.exists(memberDoc());
+    }
+
+    function isEditor() {
+      return isMember() && firestore.get(memberDoc()).data.role == 'editor';
+    }
+
+    function isAllowedUpload() {
+      return request.resource.size < 50 * 1024 * 1024
+        && (request.resource.contentType.matches('image/.*')
+            || request.resource.contentType == 'application/pdf');
+    }
+
+    match /{area}/{path=**} {
+      allow read: if area in ['receipts', 'products', 'locations'] && isMember();
+      allow create, update: if area in ['receipts', 'products', 'locations'] && isEditor() && isAllowedUpload();
+      allow delete: if area in ['receipts', 'products', 'locations'] && isEditor();
+    }
+  }
+}

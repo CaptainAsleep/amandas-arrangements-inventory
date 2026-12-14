@@ -1,0 +1,128 @@
+/*
+ * Brand tokens from the Amanda's Arrangements identity.
+ * Headings: Cormorant Garamond. Body: EB Garamond, with lining tabular
+ * numerals so counts line up and read cleanly on a phone.
+ * --font-data is the one place to swap in a different face for dense data
+ * if field testing shows the serif is hard to read at small sizes.
+ */
+:root {
+  --paper: #fcf9f1;
+  --cream: #f8f3e6;
+  --cream-deep: #f0e7d2;
+  --line: #e2d3ae;
+  --gold: #a3824d;
+  --gold-deep: #7a5e34;
+  --sage: #6e7a55;
+  --ink-soft: #5c5241;
+  --ink: #2b2318;
+  --danger: #8a3b2e;
+
+  --font-display: 'Cormorant Garamond', 'Times New Roman', serif;
+  --font-body: 'EB Garamond', Georgia, serif;
+  --font-data: var(--font-body);
+
+  --radius: 10px;
+  --tap: 48px;
+  --nav-h: 64px;
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-top: env(safe-area-inset-top, 0px);
+
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink-soft);
+  font-family: var(--font-body);
+  font-size: 18px;
+  line-height: 1.45;
+  font-variant-numeric: lining-nums tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  color: var(--ink);
+  font-weight: 500;
+  line-height: 1.15;
+  margin: 0 0 0.4em;
+}
+h1 {
+  font-size: 2rem;
+  font-style: italic;
+}
+h2 {
+  font-size: 1.5rem;
+}
+
+a {
+  color: var(--gold-deep);
+}
+
+button {
+  font: inherit;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: var(--tap);
+  padding: 0 1.4rem;
+  border-radius: 999px;
+  border: 1px solid var(--gold-deep);
+  background: var(--gold-deep);
+  color: var(--paper);
+  font-family: var(--font-body);
+  font-size: 1.05rem;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+.btn:hover {
+  background: var(--ink);
+  border-color: var(--ink);
+}
+.btn:focus-visible,
+a:focus-visible,
+.tab:focus-visible {
+  outline: 2px solid var(--sage);
+  outline-offset: 3px;
+}
+.btn--quiet {
+  background: transparent;
+  color: var(--gold-deep);
+}
+.btn--quiet:hover {
+  background: var(--cream-deep);
+  color: var(--ink);
+  border-color: var(--gold-deep);
+}
+
+.muted {
+  color: var(--ink-soft);
+  opacity: 0.85;
+}
+.eyebrow {
+  font-family: var(--font-body);
+  font-size: 0.78rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--gold);
+}

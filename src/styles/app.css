@@ -1,0 +1,195 @@
+/* ---------- Centered single-card pages (sign-in, setup, not-a-member) ---------- */
+.gate {
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  padding: calc(2rem + var(--safe-top)) 1.5rem calc(2rem + var(--safe-bottom));
+  background: radial-gradient(ellipse at top, var(--cream) 0%, var(--paper) 70%);
+}
+.gate__card {
+  width: 100%;
+  max-width: 440px;
+  text-align: center;
+}
+.gate__logo {
+  width: 100%;
+  max-width: 360px;
+  height: auto;
+  margin: 0 auto 1.25rem;
+  display: block;
+}
+.gate__rule {
+  width: 64px;
+  height: 1px;
+  background: var(--gold);
+  border: 0;
+  margin: 1.25rem auto;
+}
+.gate__actions {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+.gate code {
+  font-size: 0.9em;
+  background: var(--cream-deep);
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+}
+
+/* ---------- App shell ---------- */
+.shell {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.shell__header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: calc(0.6rem + var(--safe-top)) 1.25rem 0.6rem;
+  background: color-mix(in srgb, var(--paper) 92%, transparent);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--line);
+}
+.shell__brand {
+  font-family: var(--font-display);
+  font-style: italic;
+  font-size: 1.35rem;
+  color: var(--ink);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.shell__meta {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.9rem;
+}
+.shell__signout {
+  min-height: 36px;
+  padding: 0 0.9rem;
+  font-size: 0.95rem;
+  white-space: nowrap;
+}
+@media (max-width: 420px) {
+  .shell__brand {
+    font-size: 1.15rem;
+  }
+  .shell__header {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+}
+.env-badge {
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  background: var(--sage);
+  color: var(--paper);
+}
+.role-badge {
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--gold);
+  color: var(--gold-deep);
+}
+.shell__main {
+  flex: 1;
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 1.5rem 1.25rem calc(var(--nav-h) + var(--safe-bottom) + 1.5rem);
+}
+
+/* Bottom tab bar on phones, top-aligned rail feel on wider screens */
+.tabs {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 10;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  height: calc(var(--nav-h) + var(--safe-bottom));
+  padding-bottom: var(--safe-bottom);
+  background: var(--cream);
+  border-top: 1px solid var(--line);
+}
+.tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  text-decoration: none;
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  letter-spacing: 0.04em;
+}
+.tab svg {
+  width: 24px;
+  height: 24px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tab[aria-current='page'] {
+  color: var(--gold-deep);
+  font-weight: 600;
+}
+
+@media (min-width: 900px) {
+  .tabs {
+    position: static;
+    order: -1;
+    height: auto;
+    padding: 0;
+    grid-template-columns: repeat(5, auto);
+    justify-content: center;
+    gap: 2.5rem;
+    background: transparent;
+    border-top: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .shell__header {
+    position: static;
+    order: -2;
+  }
+  .tab {
+    flex-direction: row;
+    gap: 0.4rem;
+    padding: 0.7rem 0;
+    font-size: 0.95rem;
+  }
+  .tab svg {
+    width: 18px;
+    height: 18px;
+  }
+  .shell__main {
+    padding-bottom: 3rem;
+  }
+}
+
+/* ---------- Placeholder screens ---------- */
+.placeholder {
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  background: var(--cream);
+  padding: 1.5rem;
+}
+.placeholder ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.2rem;
+}

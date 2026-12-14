@@ -1,0 +1,52 @@
+rules_version = '2';
+
+// Access model (R18)
+//   members/{email}  { role: 'editor' | 'viewer' }   -- managed in the Firebase console only
+//   Members can read app data. Only editors can write it.
+//   In prod Amanda is the only editor; Michael is a viewer.
+//
+// M1 adds per-collection invariants (create-only movements, non-negative
+// holdings, versioned edits). Until then the app collections share one rule.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+
+    function memberPath() {
+      return /databases/$(database)/documents/members/$(request.auth.token.email.lower());
+    }
+
+    function isMember() {
+      return signedIn() && exists(memberPath());
+    }
+
+    function isEditor() {
+      return isMember() && get(memberPath()).data.role == 'editor';
+    }
+
+    // Collections the app is allowed to use. Anything else is denied.
+    function isAppCollection(name) {
+      return name in [
+        'settings', 'places', 'locations', 'products', 'holdings',
+        'acquisitions', 'receipts', 'movements', 'sessions'
+      ];
+    }
+
+    match /members/{email} {
+      // You can always read your own membership (that's how the app learns your role).
+      allow read: if (signedIn() && email == request.auth.token.email.lower()) || isMember();
+      // Membership changes happen in the Firebase console, never from the app.
+      allow write: if false;
+    }
+
+    match /{collection}/{document=**} {
+      allow read: if isAppCollection(collection) && isMember();
+      allow write: if isAppCollection(collection) && isEditor();
+    }
+  }
+}
