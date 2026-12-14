@@ -872,3 +872,132 @@ a.btn {
 .placement__row select {
   flex: 1;
 }
+
+/* ---------- Find ---------- */
+.find-bar {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+.find-bar input {
+  flex: 1;
+}
+.active-filters {
+  margin-top: 0.75rem;
+}
+.find-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin: 0.9rem 0;
+}
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.seg button {
+  border: 0;
+  background: #fff;
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 0.35rem 0.9rem;
+  min-height: 36px;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+.seg button.seg--on {
+  background: var(--gold-deep);
+  color: var(--paper);
+}
+.chip--dim {
+  opacity: 0.45;
+}
+.chip__count {
+  font-size: 0.78em;
+  opacity: 0.75;
+  margin-left: 0.15rem;
+}
+.hits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 1rem;
+}
+.hits .chip {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  border-color: var(--sage);
+  color: var(--sage);
+}
+.pack {
+  margin-top: 1.25rem;
+  border-top: 2px solid var(--gold);
+  padding-top: 0.5rem;
+}
+.pack > summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  cursor: pointer;
+  list-style: none;
+  min-height: var(--tap);
+}
+.pack > summary::-webkit-details-marker {
+  display: none;
+}
+.pack__name {
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  font-style: italic;
+  color: var(--ink);
+}
+.color-group h3 {
+  font-size: 1.2rem;
+  margin: 1rem 0 0.25rem;
+}
+.type-group .eyebrow {
+  margin: 0.6rem 0 0.2rem;
+}
+.row--find {
+  grid-template-columns: 56px 1fr;
+  align-items: start;
+}
+.where {
+  list-style: none;
+  margin: 0.3rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.9rem;
+  font-size: 0.9rem;
+}
+.where li {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.3rem;
+}
+.where a {
+  color: var(--gold-deep);
+}
+.where__qty {
+  color: var(--ink);
+}
+.where__path {
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+}
+.where--hit a {
+  font-weight: 600;
+  background: color-mix(in srgb, var(--sage) 15%, transparent);
+  border-radius: 4px;
+  padding: 0 0.2rem;
+}
+.card__photo-link {
+  display: block;
+}

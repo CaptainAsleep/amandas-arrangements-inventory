@@ -11,7 +11,7 @@ import { ReceiptPage } from './screens/receipts/ReceiptPage';
 import { lastRoute } from './lib/resume';
 import { Settings } from './screens/Settings';
 import { PhotoCheck } from './screens/PhotoCheck';
-import { Items } from './screens/Items';
+import { Find } from './screens/find/Find';
 import { ProductPage } from './screens/ProductPage';
 import { Totes } from './screens/Totes';
 import { LocationPage } from './screens/LocationPage';
@@ -36,7 +36,7 @@ export function App() {
         <Routes>
           <Route element={<AppShell />}>
             <Route index element={<Navigate to={lastRoute()} replace />} />
-            <Route path="find" element={<Items />} />
+            <Route path="find" element={<Find />} />
             <Route path="items/:id" element={<ProductPage />} />
             <Route path="totes" element={<Totes />} />
             <Route path="totes/:code" element={<LocationPage kind="tote" />} />
