@@ -12,7 +12,8 @@ import { getFirebase } from '../lib/firebase';
 import { useEmulator } from '../lib/env';
 import { EMPTY_READING, normalizeReading, type ReceiptReading } from './receiptReading';
 
-const MODEL = 'gemini-3.5-flash-lite';
+// Flash-Lite skipped line items and dates on denser receipts in live tests; Flash read them all (~7s).
+const MODEL = 'gemini-3.8-flash';
 // The model is served from the global location; us-central1 returns 404 for it.
 const LOCATION = 'global';
 
@@ -29,41 +30,45 @@ const schema = Schema.object({
   properties: {
     store: Schema.string({
       description: 'Store or business name as printed, without store numbers',
+      nullable: true,
     }),
     location: Schema.string({
       description: 'City and state of this store, e.g. "Okemos, MI"',
+      nullable: true,
     }),
-    date: Schema.string({ description: 'Purchase date as YYYY-MM-DD' }),
-    subtotal: Schema.number({ description: 'Subtotal in dollars' }),
+    date: Schema.string({ description: 'Purchase date as YYYY-MM-DD', nullable: true }),
+    subtotal: Schema.number({ description: 'Subtotal in dollars', nullable: true }),
     discount: Schema.number({
       description: 'Total of receipt-level discounts or coupons in dollars, as a positive number',
+      nullable: true,
     }),
-    tax: Schema.number({ description: 'Sales tax in dollars' }),
-    total: Schema.number({ description: 'Amount paid in dollars' }),
+    tax: Schema.number({ description: 'Sales tax in dollars', nullable: true }),
+    total: Schema.number({ description: 'Amount paid in dollars', nullable: true }),
     items: Schema.array({
       description: 'Every purchased item line, in printed order. Not subtotal, tax, total, payment or coupon summary lines.',
       items: Schema.object({
         properties: {
-          itemNumber: Schema.string({ description: 'SKU, UPC or item number printed for the item' }),
+          itemNumber: Schema.string({ description: 'SKU, UPC or item number printed for the item', nullable: true }),
           description: Schema.string({ description: 'Item description as printed' }),
-          quantity: Schema.integer({ description: 'Quantity purchased; 1 if not printed' }),
-          unitPrice: Schema.number({ description: 'Price charged per unit in dollars, before any line discount' }),
-          regularPrice: Schema.number({ description: 'Regular or original price per unit, only if a sale price is shown' }),
-          discount: Schema.number({ description: 'Discount or coupon applied to this line in dollars, as a positive number' }),
-          lineTotal: Schema.number({ description: 'Amount printed for this line in dollars' }),
+          quantity: Schema.integer({ description: 'Quantity purchased; 1 if not printed', nullable: true }),
+          unitPrice: Schema.number({ description: 'Price charged per unit in dollars, before any line discount', nullable: true }),
+          regularPrice: Schema.number({ description: 'Regular or original price per unit, only if a sale price is shown', nullable: true }),
+          discount: Schema.number({
+            description: 'Discount or coupon applied to this line in dollars, as a positive number',
+            nullable: true,
+          }),
+          lineTotal: Schema.number({ description: 'Amount printed for this line in dollars', nullable: true }),
         },
-        optionalProperties: ['itemNumber', 'quantity', 'unitPrice', 'regularPrice', 'discount', 'lineTotal'],
       }),
     }),
   },
-  optionalProperties: ['store', 'location', 'date', 'subtotal', 'discount', 'tax', 'total', 'items'],
 });
 
 const PROMPT = `This is a photo or PDF of a store receipt. Read only what is printed.
 Return the store name, the store's city and state, the purchase date, and the subtotal, receipt-level discount, sales tax and total.
 Also list every purchased item line with its item number, description, quantity, unit price, any sale/regular price, any discount on that line, and the line amount.
 A discount or coupon printed under an item belongs to that item.
-Leave out anything you can't read clearly rather than guessing. Dates must be YYYY-MM-DD.`;
+Use null for anything you can't read clearly rather than guessing. Dates must be YYYY-MM-DD.`;
 
 async function toBase64(blob: Blob): Promise<string> {
   const buf = new Uint8Array(await blob.arrayBuffer());

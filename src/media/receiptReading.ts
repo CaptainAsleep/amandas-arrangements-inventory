@@ -105,6 +105,9 @@ export function normalizeItems(v: unknown): ReadLine[] {
     const total = toCents(it.lineTotal);
     // A printed total with no unit price: work the unit price out when it divides evenly.
     if (actual === null && total !== null && total % purchaseQty === 0) actual = total / purchaseQty;
+    const discount = toCents(it.discount) || null;
+    // A coupon printed under the item, with the line amount printed before it: let the app take the coupon off.
+    const lineTotalCents = discount && total !== null && actual !== null && total === actual * purchaseQty ? null : total;
     let regular = toCents(it.regularPrice);
     if (regular !== null && actual !== null && regular <= actual) regular = null; // only kept when it was a sale
     out.push({
@@ -113,8 +116,8 @@ export function normalizeItems(v: unknown): ReadLine[] {
       purchaseQty,
       regularPriceCents: regular,
       actualPriceCents: actual,
-      lineDiscountCents: toCents(it.discount) || null,
-      lineTotalCents: total,
+      lineDiscountCents: discount,
+      lineTotalCents,
     });
   }
   return out;

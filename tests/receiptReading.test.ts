@@ -5,7 +5,12 @@ const today = new Date(2026, 11, 14);
 
 describe('reading a receipt (R01c)', () => {
   it('normalizes a typical reading', () => {
-    expect(normalizeReading({ store: 'HOBBY LOBBY', location: 'OKEMOS, MI', date: '12/10/2026', subtotal: 43.97, tax: '2.64', total: '$46.61' }, today)).toEqual({
+    expect(
+      normalizeReading(
+        { store: 'HOBBY LOBBY', location: 'OKEMOS, MI', date: '12/10/2026', subtotal: 43.97, tax: '2.64', total: '$46.61' },
+        today,
+      ),
+    ).toEqual({
       retailer: 'Hobby Lobby',
       storeLocation: 'Okemos, MI',
       date: '2026-12-10',
@@ -17,7 +22,7 @@ describe('reading a receipt (R01c)', () => {
     });
   });
   it('keeps mixed-case names as printed', () => {
-    expect(tidyName("Michaels")).toBe('Michaels');
+    expect(tidyName('Michaels')).toBe('Michaels');
     expect(tidyName('T.J. MAXX')).toBe('T.j. Maxx');
   });
   it('accepts common date formats and rejects impossible or future ones', () => {
@@ -54,14 +59,76 @@ describe('reading line items (R01a)', () => {
       today,
     );
     expect(r.items).toEqual([
-      { itemNumber: '1124557', description: 'Floral Stem Ylw', purchaseQty: 3, regularPriceCents: 699, actualPriceCents: 333, lineDiscountCents: null, lineTotalCents: 999 },
-      { itemNumber: '', description: 'Wreath 24in', purchaseQty: 1, regularPriceCents: null, actualPriceCents: 2999, lineDiscountCents: null, lineTotalCents: 2999 },
-      { itemNumber: '', description: 'Ribbon Gold', purchaseQty: 2, regularPriceCents: null, actualPriceCents: 399, lineDiscountCents: 100, lineTotalCents: 798 },
+      {
+        itemNumber: '1124557',
+        description: 'Floral Stem Ylw',
+        purchaseQty: 3,
+        regularPriceCents: 699,
+        actualPriceCents: 333,
+        lineDiscountCents: null,
+        lineTotalCents: 999,
+      },
+      {
+        itemNumber: '',
+        description: 'Wreath 24in',
+        purchaseQty: 1,
+        regularPriceCents: null,
+        actualPriceCents: 2999,
+        lineDiscountCents: null,
+        lineTotalCents: 2999,
+      },
+      {
+        itemNumber: '',
+        description: 'Ribbon Gold',
+        purchaseQty: 2,
+        regularPriceCents: null,
+        actualPriceCents: 399,
+        lineDiscountCents: 100,
+        lineTotalCents: null,
+      },
     ]);
     expect(readingIsEmpty(r)).toBe(false);
   });
   it('drops a "regular" price that is not higher than the price paid, and bad quantities', () => {
     const r = normalizeReading({ items: [{ description: 'Vase', quantity: -2, unitPrice: 12, regularPrice: 12 }] }, today);
     expect(r.items[0]).toMatchObject({ purchaseQty: 1, regularPriceCents: null, actualPriceCents: 1200 });
+  });
+});
+
+describe('coupons under an item', () => {
+  it('takes the coupon off when the line amount was printed before it, so lines match the subtotal', () => {
+    const r = normalizeReading(
+      { items: [{ description: 'RIBBON GOLD', quantity: 1, unitPrice: 3.99, discount: 1.6, lineTotal: 3.99 }] },
+      today,
+    );
+    expect(r.items[0]).toMatchObject({ actualPriceCents: 399, lineDiscountCents: 160, lineTotalCents: null });
+  });
+  it('keeps a printed line amount that already includes the coupon', () => {
+    const r = normalizeReading(
+      { items: [{ description: 'RIBBON GOLD', quantity: 1, unitPrice: 3.99, discount: 1.6, lineTotal: 2.39 }] },
+      today,
+    );
+    expect(r.items[0]).toMatchObject({ lineTotalCents: 239 });
+  });
+  it('treats nulls and zeros from the model as nothing printed', () => {
+    const r = normalizeReading(
+      {
+        store: null,
+        items: [
+          { description: 'WREATH', quantity: null, unitPrice: 29.99, regularPrice: 0, discount: 0, lineTotal: 29.99, itemNumber: null },
+        ],
+      },
+      today,
+    );
+    expect(r.retailer).toBeNull();
+    expect(r.items[0]).toEqual({
+      itemNumber: '',
+      description: 'Wreath',
+      purchaseQty: 1,
+      regularPriceCents: null,
+      actualPriceCents: 2999,
+      lineDiscountCents: null,
+      lineTotalCents: 2999,
+    });
   });
 });
