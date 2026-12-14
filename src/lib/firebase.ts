@@ -8,6 +8,7 @@ import {
   type Firestore,
 } from 'firebase/firestore';
 import { connectStorageEmulator, getStorage, type FirebaseStorage } from 'firebase/storage';
+import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 import { firebaseConfig, isConfigured, useEmulator } from './env';
 
 export interface FirebaseServices {
@@ -31,6 +32,17 @@ export function getFirebase(): FirebaseServices | null {
   if (!isConfigured) return null;
 
   const app = initializeApp(firebaseConfig);
+
+  // App Check (required by Firebase AI Logic for receipt reading). Only the
+  // AI calls are enforced; Firestore and Storage keep using Auth + rules.
+  const siteKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY as string | undefined;
+  if (siteKey && !useEmulator) {
+    if (import.meta.env.DEV && import.meta.env.VITE_APPCHECK_DEBUG === 'true') {
+      // Local development: prints a debug token to register in the console. Never set in production.
+      (self as unknown as { FIREBASE_APPCHECK_DEBUG_TOKEN: boolean }).FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+    }
+    initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(siteKey), isTokenAutoRefreshEnabled: true });
+  }
   const auth = getAuth(app);
   const db = initializeFirestore(app, {
     localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
