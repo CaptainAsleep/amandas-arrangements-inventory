@@ -5,8 +5,8 @@
  *
  *   members/{email} = { role: 'editor' | 'viewer', name: string }
  *
- * Amanda is the only editor in prod. Michael is a viewer in prod and an
- * editor in dev. F02 (staff accounts) extends this collection later.
+ * Amanda is the only editor of live data. Michael is a viewer. The local
+ * emulator is for dummy data. F02 (staff accounts) extends this later.
  */
 export type Role = 'editor' | 'viewer';
 
