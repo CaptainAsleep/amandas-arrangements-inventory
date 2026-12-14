@@ -2,6 +2,7 @@ import { Link, NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
 import { appEnv } from '../lib/env';
 import { Icon, type IconName } from './Icon';
+import { UploadStatus } from '../media/UploadStatus';
 
 const TABS: { to: string; label: string; icon: IconName }[] = [
   { to: '/find', label: 'Find', icon: 'search' },
@@ -22,6 +23,7 @@ export function AppShell() {
           Amanda’s Arrangements
         </Link>
         <div className="shell__meta">
+          <UploadStatus />
           {appEnv !== 'prod' && (
             <span className="env-badge" title="Not live data">
               {appEnv === 'emulator' ? 'Local' : 'Test data'}

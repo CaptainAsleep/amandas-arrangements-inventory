@@ -7,6 +7,9 @@ import { SignIn } from './screens/SignIn';
 import { NotMember } from './screens/NotMember';
 import { Loading } from './screens/Loading';
 import { Placeholder } from './screens/Placeholder';
+import { Settings } from './screens/Settings';
+import { PhotoCheck } from './screens/PhotoCheck';
+import { UploadsProvider } from './media/UploadsProvider';
 
 export function App() {
   const { state } = useAuth();
@@ -17,6 +20,7 @@ export function App() {
   if (state.status === 'notMember') return <NotMember email={state.user.email} />;
 
   return (
+    <UploadsProvider>
     <Routes>
       <Route element={<AppShell />}>
         <Route index element={<Navigate to="/find" replace />} />
@@ -64,18 +68,11 @@ export function App() {
             />
           }
         />
-        <Route
-          path="settings"
-          element={
-            <Placeholder
-              title="Settings"
-              milestone="M3"
-              items={['Seasons, color families, categories and types', 'Storage places', 'Export everything']}
-            />
-          }
-        />
+        <Route path="settings" element={<Settings />} />
+        <Route path="settings/photo-check" element={<PhotoCheck />} />
         <Route path="*" element={<Navigate to="/find" replace />} />
       </Route>
     </Routes>
+    </UploadsProvider>
   );
 }
