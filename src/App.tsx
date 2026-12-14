@@ -6,7 +6,9 @@ import { NotConfigured } from './screens/NotConfigured';
 import { SignIn } from './screens/SignIn';
 import { NotMember } from './screens/NotMember';
 import { Loading } from './screens/Loading';
-import { Placeholder } from './screens/Placeholder';
+import { ReceiptsList } from './screens/receipts/ReceiptsList';
+import { ReceiptPage } from './screens/receipts/ReceiptPage';
+import { lastRoute } from './lib/resume';
 import { Settings } from './screens/Settings';
 import { PhotoCheck } from './screens/PhotoCheck';
 import { Items } from './screens/Items';
@@ -33,7 +35,7 @@ export function App() {
       <InventoryProvider>
         <Routes>
           <Route element={<AppShell />}>
-            <Route index element={<Navigate to="/find" replace />} />
+            <Route index element={<Navigate to={lastRoute()} replace />} />
             <Route path="find" element={<Items />} />
             <Route path="items/:id" element={<ProductPage />} />
             <Route path="totes" element={<Totes />} />
@@ -42,16 +44,8 @@ export function App() {
             <Route path="staging/:id" element={<LocationPage kind="staging" />} />
             <Route path="reserve" element={<ReserveList />} />
             <Route path="reserve/:id" element={<ReservePage />} />
-            <Route
-              path="receipts"
-              element={
-                <Placeholder
-                  title="Receipts"
-                  milestone="M4"
-                  items={['Capture a receipt once and keep the original', 'Work the checklist in any order and resume later', 'Inventory, Supplies or Personal for each line']}
-                />
-              }
-            />
+            <Route path="receipts" element={<ReceiptsList />} />
+            <Route path="receipts/:id" element={<ReceiptPage />} />
             <Route path="settings" element={<Settings />} />
             <Route path="settings/lists" element={<SettingsListsIndex />} />
             <Route path="settings/lists/:key" element={<SettingsList />} />

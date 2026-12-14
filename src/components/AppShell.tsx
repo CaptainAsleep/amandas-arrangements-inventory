@@ -1,4 +1,6 @@
-import { Link, NavLink, Outlet } from 'react-router-dom';
+import { useEffect } from 'react';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { rememberRoute } from '../lib/resume';
 import { useAuth } from '../lib/auth';
 import { appEnv } from '../lib/env';
 import { Icon, type IconName } from './Icon';
@@ -15,6 +17,8 @@ const TABS: { to: string; label: string; icon: IconName }[] = [
 export function AppShell() {
   const { state, signOut } = useAuth();
   const member = state.status === 'member' ? state.member : null;
+  const location = useLocation();
+  useEffect(() => rememberRoute(location.pathname), [location.pathname]);
 
   return (
     <div className="shell">

@@ -785,3 +785,90 @@ a.btn {
 .settings-signout {
   margin-top: 2rem;
 }
+
+/* ---------- Receipts ---------- */
+.receipt-files {
+  display: flex;
+  gap: 0.6rem;
+  overflow-x: auto;
+  margin: 0.5rem 0;
+}
+.receipt-file {
+  flex: none;
+  width: 110px;
+  height: 150px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: #fff;
+  display: block;
+  object-fit: cover;
+  object-position: top;
+}
+.receipt-file img,
+.receipt-file .img-placeholder {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top; /* the store name and date are at the top */
+  border-radius: 0;
+  min-height: 0;
+}
+.line__main {
+  all: unset;
+  display: grid;
+  gap: 0.1rem;
+  cursor: pointer;
+  min-height: var(--tap);
+  min-width: 0;
+}
+.line__main:focus-visible {
+  outline: 2px solid var(--sage);
+}
+.line__state {
+  font-size: 0.85rem;
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  background: var(--cream-deep);
+  color: var(--ink);
+  white-space: nowrap;
+}
+.line--pending .line__state {
+  background: transparent;
+  border: 1px dashed var(--gold);
+  color: var(--gold-deep);
+}
+.line--partial .line__state {
+  background: #f6ead0;
+}
+.line--resolved.line--inventory .line__state {
+  background: color-mix(in srgb, var(--sage) 18%, var(--paper));
+  color: var(--sage);
+}
+.line--personal .row__title {
+  text-decoration: line-through;
+  color: var(--ink-soft);
+}
+.two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+.action-list {
+  display: grid;
+  gap: 0.6rem;
+}
+.placement {
+  display: grid;
+  gap: 0.5rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px dashed var(--line);
+}
+.placement__row {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+.placement__row select {
+  flex: 1;
+}

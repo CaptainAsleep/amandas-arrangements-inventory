@@ -1,0 +1,128 @@
+/**
+ * Receipt math (R01a, R01b, R02, R06). All money is integer cents; any
+ * amount can be unknown (null) and stays visibly unknown rather than $0.
+ *
+ * Receipt-level amounts (discounts, tax, total) are kept exactly as printed
+ * and never spread across lines until Amanda chooses an allocation method
+ * (pending decision). The summary shows what is still unallocated.
+ */
+
+export type LineClass = 'inventory' | 'supplies' | 'personal';
+export type LineState = 'pending' | 'partial' | 'resolved';
+
+export interface ReceiptLine {
+  id: string;
+  seq: number;
+  itemNumber: string;
+  description: string;
+  /** As printed: e.g. 2 (two 50-packs). */
+  purchaseQty: number;
+  regularPriceCents: number | null;
+  /** Price actually charged per purchased unit, before line discount. */
+  actualPriceCents: number | null;
+  lineDiscountCents: number | null;
+  /** As printed; if missing it is calculated when possible. */
+  lineTotalCents: number | null;
+  class: LineClass;
+  /** Usable pieces this line represents (R06): two 50-packs = 100. */
+  expectedUnits: number;
+  /** Pieces already placed or matched to stock. */
+  recordedUnits: number;
+  productId: string | null;
+}
+
+export interface ReceiptHeader {
+  retailer: string;
+  storeLocation: string;
+  date: string | null;
+  subtotalCents: number | null;
+  discountCents: number | null;
+  taxCents: number | null;
+  totalCents: number | null;
+}
+
+/** Printed line total, or qty × price − line discount when those are known. */
+export function lineTotal(l: Pick<ReceiptLine, 'lineTotalCents' | 'actualPriceCents' | 'purchaseQty' | 'lineDiscountCents'>): number | null {
+  if (l.lineTotalCents !== null) return l.lineTotalCents;
+  if (l.actualPriceCents === null) return null;
+  return l.actualPriceCents * l.purchaseQty - (l.lineDiscountCents ?? 0);
+}
+
+/** Cost per usable piece, from the line alone (receipt-level discount and tax not included). */
+export function unitCost(l: Parameters<typeof lineTotal>[0] & Pick<ReceiptLine, 'expectedUnits'>): number | null {
+  const t = lineTotal(l);
+  if (t === null || l.expectedUnits <= 0) return null;
+  return Math.round(t / l.expectedUnits);
+}
+
+export function remainingUnits(l: Pick<ReceiptLine, 'class' | 'expectedUnits' | 'recordedUnits'>): number {
+  return l.class === 'inventory' ? Math.max(0, l.expectedUnits - l.recordedUnits) : 0;
+}
+
+/** Supplies and Personal resolve a line on their own (R01b). */
+export function lineState(l: Pick<ReceiptLine, 'class' | 'expectedUnits' | 'recordedUnits'>): LineState {
+  if (l.class !== 'inventory') return 'resolved';
+  if (l.expectedUnits > 0 && l.recordedUnits >= l.expectedUnits) return 'resolved';
+  return l.recordedUnits > 0 ? 'partial' : 'pending';
+}
+
+export interface ReceiptSummary {
+  lines: number;
+  openLines: number;
+  remainingUnits: number;
+  /** Sum of known line totals by class. */
+  inventoryCents: number;
+  suppliesCents: number;
+  personalCents: number;
+  /** Lines whose amount isn't known yet. */
+  unknownAmountLines: number;
+  /** Inventory + Supplies lines: what belongs to the business. Personal is excluded. */
+  businessLinesCents: number;
+  /**
+   * Printed total minus (all line totals − receipt discount + tax), when
+   * everything is known. Non-zero means a line is missing or mistyped.
+   */
+  differenceCents: number | null;
+  /** True when receipt-level discount or tax exists and hasn't been allocated to lines. */
+  unallocated: boolean;
+}
+
+export function summarize(r: ReceiptHeader, lines: ReceiptLine[]): ReceiptSummary {
+  const sums = { inventory: 0, supplies: 0, personal: 0 };
+  let unknown = 0;
+  for (const l of lines) {
+    const t = lineTotal(l);
+    if (t === null) unknown++;
+    else sums[l.class] += t;
+  }
+  const all = sums.inventory + sums.supplies + sums.personal;
+  const difference =
+    r.totalCents !== null && unknown === 0 && lines.length > 0 ? r.totalCents - (all - (r.discountCents ?? 0) + (r.taxCents ?? 0)) : null;
+  return {
+    lines: lines.length,
+    openLines: lines.filter((l) => lineState(l) !== 'resolved').length,
+    remainingUnits: lines.reduce((n, l) => n + remainingUnits(l), 0),
+    inventoryCents: sums.inventory,
+    suppliesCents: sums.supplies,
+    personalCents: sums.personal,
+    unknownAmountLines: unknown,
+    businessLinesCents: sums.inventory + sums.supplies,
+    differenceCents: difference,
+    unallocated: Boolean(r.discountCents || r.taxCents),
+  };
+}
+
+/** "$12.34" → 1234; "" → null. Accepts "12", "12.3", "$1,234.50". */
+export function parseMoney(input: string): number | null {
+  const s = input.replace(/[$,\s]/g, '');
+  if (!s) return null;
+  if (!/^-?\d*(\.\d{0,2})?$/.test(s) || s === '.' || s === '-') return Number.NaN;
+  return Math.round(Number.parseFloat(s) * 100);
+}
+
+export function formatMoney(cents: number | null | undefined): string {
+  if (cents === null || cents === undefined) return '—';
+  const neg = cents < 0;
+  const v = Math.abs(cents);
+  return `${neg ? '−' : ''}$${Math.floor(v / 100).toLocaleString()}.${String(v % 100).padStart(2, '0')}`;
+}

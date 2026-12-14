@@ -97,6 +97,11 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Receipt lines across all receipts, for searching by description or item number (R01).
+    match /{path=**}/lines/{lineId} {
+      allow read: if isMember();
+    }
+
     // ----- Everything else the app stores -----
 
     function isGeneralCollection(name) {

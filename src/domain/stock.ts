@@ -215,6 +215,8 @@ export interface AddStockInput {
   /** Where these units came from. Default: unknown source, unknown cost. */
   acquisition?: AcquisitionInput;
   opId?: string;
+  /** Extra writes that must land in the same atomic batch (e.g. receipt line progress). */
+  extra?: (batch: WriteBatch, opId: string) => void;
 }
 
 /**
@@ -259,6 +261,7 @@ export async function addStock(db: Firestore, actor: Actor, input: AddStockInput
     seq: Date.now(),
     lastOp: opId,
   });
+  input.extra?.(batch, opId);
   await batch.commit();
   return opId;
 }
@@ -414,6 +417,8 @@ export interface MatchReceiptInput {
   acquiredOn: string | null;
   cost: Cost;
   opId?: string;
+  /** Extra writes for the same atomic batch, given the units actually matched. */
+  extra?: (batch: WriteBatch, opId: string, matched: number) => void;
 }
 
 export interface MatchResult {
@@ -490,6 +495,7 @@ export async function matchReceipt(db: Firestore, actor: Actor, input: MatchRece
     existing.map((r) => ({ id: r.id, qty: r.qty, date: r.date, method: r.method, manual: r.manual })),
     new Map(existing.map((r) => [r.id, r])),
   );
+  input.extra?.(batch, opId, matched);
   await batch.commit();
   return { opId, matched, excess: input.units - matched };
 }
