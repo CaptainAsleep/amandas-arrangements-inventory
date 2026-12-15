@@ -826,16 +826,36 @@ a.btn {
   outline: 2px solid var(--sage);
 }
 .line__state {
+  font: inherit;
   font-size: 0.85rem;
-  padding: 0.15rem 0.6rem;
+  padding: 0.35rem 0.75rem;
+  min-height: 36px;
+  border: 1px solid transparent;
   border-radius: 999px;
   background: var(--cream-deep);
   color: var(--ink);
   white-space: nowrap;
+  cursor: pointer;
+}
+.line__state:disabled {
+  cursor: default;
+}
+.line__state:focus-visible {
+  outline: 2px solid var(--sage);
+  outline-offset: 2px;
+}
+/* The open lines' pill is the obvious thing to tap: make it look like a button. */
+.line--inventory.line--pending .line__state,
+.line--inventory.line--partial .line__state {
+  border-style: solid;
+}
+.line--inventory.line--pending .line__state:hover,
+.line--inventory.line--partial .line__state:hover {
+  background: #f6ead0;
 }
 .line--pending .line__state {
   background: transparent;
-  border: 1px dashed var(--gold);
+  border: 1px solid var(--gold);
   color: var(--gold-deep);
 }
 .line--partial .line__state {

@@ -180,17 +180,16 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
                       {product ? ` · ${product.name}` : ''}
                     </span>
                   </button>
-                  <span className="line__state">
-                    {l.class === 'supplies'
-                      ? 'Supplies'
-                      : l.class === 'personal'
-                        ? 'Personal'
-                        : st === 'resolved'
-                          ? 'Placed'
-                          : st === 'partial'
-                            ? `${remainingUnits(l)} left`
-                            : 'To do'}
-                  </span>
+                  <button
+                    type="button"
+                    className="line__state"
+                    onClick={() => setOpenLine(l.id)}
+                    disabled={!canEdit && !product}
+                    aria-label={`${l.description || 'Line'}: ${stateLabel(l, st)}. Open`}
+                  >
+                    {stateLabel(l, st)}
+                    {canEdit && l.class === 'inventory' && st !== 'resolved' && <span aria-hidden="true"> ›</span>}
+                  </button>
                   <span />
                 </li>
               );
@@ -559,4 +558,11 @@ function DeleteReceiptSheet({
       )}
     </Sheet>
   );
+}
+
+function stateLabel(l: ReceiptLine, st: ReturnType<typeof lineState>): string {
+  if (l.class === 'supplies') return 'Supplies';
+  if (l.class === 'personal') return 'Personal';
+  if (st === 'resolved') return 'Placed';
+  return st === 'partial' ? `${remainingUnits(l)} left` : 'To do';
 }
