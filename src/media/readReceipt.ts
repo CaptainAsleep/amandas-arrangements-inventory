@@ -160,14 +160,35 @@ export async function readReceipt(parts: ReadingPart[], mode: 'receipt' | 'page'
       used.map(async (p) => ({ type: 'inlineData' as const, inlineData: { data: await toBase64(p.blob), mimeType: p.mimeType } })),
     )),
   ];
-  let result;
-  try {
-    result = await model.generateContent(request);
-  } catch (first) {
-    // One retry: a fresh App Check token is minted per call and is occasionally refused.
-    console.warn('Receipt reading: retrying once', first);
-    await new Promise((r) => setTimeout(r, 1500));
-    result = await model.generateContent(request);
-  }
+  const result = await withRetries(() => model.generateContent(request));
   return normalizeReading(JSON.parse(result.response.text()));
+}
+
+/** Waits between attempts, in ms. Refused requests aren't billed. */
+export const RETRY_DELAYS = [1500, 3000, 5000, 8000];
+
+/**
+ * Google intermittently refuses requests with 403 "eligible paid billing
+ * account" while a new billing account settles, and with 429/5xx under load.
+ * Those are worth retrying; anything else (a bad request) fails at once.
+ */
+export function isRetryable(e: unknown): boolean {
+  const m = String((e as Error)?.message ?? e);
+  return /\[(403|408|429|500|502|503|504)\b/.test(m) || /fetch-error|network|Failed to fetch/i.test(m);
+}
+
+export async function withRetries<T>(
+  call: () => Promise<T>,
+  delays = RETRY_DELAYS,
+  sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)),
+): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await call();
+    } catch (e) {
+      if (attempt >= delays.length || !isRetryable(e)) throw e;
+      console.warn(`Receipt reading: attempt ${attempt + 1} refused, retrying`, e);
+      await sleep(delays[attempt]!);
+    }
+  }
 }

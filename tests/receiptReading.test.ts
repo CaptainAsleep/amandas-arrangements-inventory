@@ -166,3 +166,20 @@ describe('a page added later', async () => {
     expect(r.map((x) => x.duplicate)).toEqual([true, false]);
   });
 });
+
+describe('retrying refused readings', async () => {
+  const { withRetries, isRetryable } = await import('../src/media/readReceipt');
+  const refused = new Error('AI: Error fetching from https://x:generateContent: [403 ] Access requires an eligible paid billing account');
+  it('retries Google’s intermittent refusals and succeeds when one gets through', async () => {
+    let n = 0;
+    const r = await withRetries(async () => (++n < 4 ? Promise.reject(refused) : 'ok'), [1, 1, 1, 1], async () => undefined);
+    expect([r, n]).toEqual(['ok', 4]);
+  });
+  it('gives up after the last retry, and never retries a bad request', async () => {
+    let n = 0;
+    await expect(withRetries(async () => (n++, Promise.reject(refused)), [1, 1], async () => undefined)).rejects.toBe(refused);
+    expect(n).toBe(3);
+    expect(isRetryable(new Error('AI: ... [400 ] Invalid argument'))).toBe(false);
+    expect(isRetryable(new Error('AI: ... [429 ] Resource exhausted'))).toBe(true);
+  });
+});
