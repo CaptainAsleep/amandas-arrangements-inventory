@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useInventory } from '../data/InventoryProvider';
 import { FULLNESS, locationName, termName, type HoldingRow } from '../data/model';
 import { findOpportunities, type Opportunity } from '../domain/consolidate';
+import { categoryName } from '../domain/classification';
 import { STATUS_LABELS } from '../domain/types';
 import { useAuth } from '../lib/auth';
 import { plural } from '../lib/format';
@@ -86,7 +87,7 @@ function OpportunityCard({ o, dismissed, onToggle }: { o: Opportunity; dismissed
 
   const title =
     o.kind === 'group'
-      ? [termName(vocab, 'packingGroups', o.packingGroupId), termName(vocab, 'colors', o.colorId), termName(vocab, 'types', o.typeId)].filter(Boolean).join(' · ')
+      ? [termName(vocab, 'packingGroups', o.packingGroupId), termName(vocab, 'colors', o.colorId), categoryName(o.categoryId)].filter(Boolean).join(' · ')
       : first?.name ?? 'Item';
   const kicker =
     o.kind === 'item'

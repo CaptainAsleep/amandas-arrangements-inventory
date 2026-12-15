@@ -42,18 +42,18 @@ describe('photo reminder (R11a)', () => {
 
 describe('drafts (R05)', () => {
   it('lists what a product still needs', () => {
-    expect(missingForComplete({ name: 'Holly', typeIds: [], colors: ['red'], seasons: [], holidays: ['christmas'] })).toEqual(['photo', 'type']);
+    expect(missingForComplete({ name: 'Holly', categoryId: null, colors: ['bright-red'], seasons: [], holidays: ['christmas'] })).toEqual(['category', 'photo']);
   });
 });
 
 describe('merging word-list terms (clarification 4)', () => {
   it('repoints multi-value fields and collapses duplicates', () => {
-    expect(mergedFieldValue({ colors: ['yellow', 'gold', 'red'] }, 'colors', 'yellow', 'gold')).toEqual({ field: 'colors', value: ['gold', 'red'] });
+    expect(mergedFieldValue({ colors: ['yellow', 'gold', 'red'] }, 'colors', 'yellow', 'gold')).toEqual([{ field: 'colors', value: ['gold', 'red'] }]);
   });
   it('repoints single-value fields', () => {
-    expect(mergedFieldValue({ packingGroupId: 'xmas' }, 'packingGroups', 'xmas', 'christmas-only')).toEqual({ field: 'packingGroupId', value: 'christmas-only' });
+    expect(mergedFieldValue({ packingGroupId: 'xmas' }, 'packingGroups', 'xmas', 'christmas-only')).toEqual([{ field: 'packingGroupId', value: 'christmas-only' }]);
   });
   it('leaves records that never used the term', () => {
-    expect(mergedFieldValue({ colors: ['red'] }, 'colors', 'yellow', 'gold')).toBeNull();
+    expect(mergedFieldValue({ colors: ['red'] }, 'colors', 'yellow', 'gold')).toEqual([]);
   });
 });

@@ -297,7 +297,7 @@ function PlaceSheet({
       let productId = product?.id;
       if (!productId) {
         if (!draft.name.trim()) throw new Error('Name the item.');
-        productId = await createProduct(db, { ...draft, tracking: draft.kind === 'arrangement' ? 'unique' : 'counted' }, newOpId());
+        productId = await createProduct(db, { ...draft, tracking: draft.categoryId === 'finished-arrangements' ? 'unique' : 'counted' }, newOpId());
         if (photo && queue) await queue.enqueue({ kind: 'product', docId: productId }, photo, 'replace');
       }
       await placeFromLine(db, actor, receipt, line, productId, rows);
@@ -385,7 +385,7 @@ function PlaceSheet({
           <p className="step-label">Step 1 of 2 · The item</p>
           {photo?.preview && <PreviewImg blob={photo.preview} />}
           <CaptureButton label={photo ? 'Retake photo' : 'Take photo'} onCaptured={(img) => setPhoto(img)} />
-          <ProductFields draft={draft} onChange={setDraft} />
+          <ProductFields draft={draft} onChange={setDraft} followSuggestion />
         </>
       )}
       {placing && (
@@ -402,11 +402,10 @@ function PlaceSheet({
           {product && (
             <p style={{ margin: 0 }}>
               As <strong>{product.name}</strong>{' '}
-              {!line.productId && (
-                <button className="link-button" onClick={() => setProduct(null)}>
-                  change
-                </button>
-              )}
+              {/* One receipt line can supply several items (v1.1 §5): a mixed pack split by color, size or finish. */}
+              <button className="link-button" onClick={() => setProduct(null)}>
+                {line.productId && line.recordedUnits > 0 ? 'a different item' : 'change'}
+              </button>
             </p>
           )}
           <p className="muted" style={{ margin: 0 }}>

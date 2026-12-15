@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { collection, doc, onSnapshot, setDoc, type Firestore } from 'firebase/firestore';
 import { getFirebase } from '../lib/firebase';
 import { useAuth } from '../lib/auth';
-import { STARTER_VOCAB, type Vocab } from '../domain/vocab';
+import { STARTER_VOCAB, upgradeVocab, VOCAB_SCHEMA, vocabFrom, type Vocab } from '../domain/vocab';
 import type { HoldingRow, Location, Place, Product, Reserve } from './model';
 
 /**
@@ -49,9 +49,8 @@ export function InventoryProvider({ children }: { children: ReactNode }) {
 
   const products = useLive<Product>(db, 'products', (id, d) => ({
     description: '',
-    typeIds: [],
-    designRoles: [],
-    characteristics: [],
+    categoryId: null,
+    attrs: {},
     colors: [],
     seasons: [],
     holidays: [],
@@ -70,8 +69,19 @@ export function InventoryProvider({ children }: { children: ReactNode }) {
     return onSnapshot(
       doc(db, 'settings', 'vocab'),
       (s) => {
-        if (s.exists()) setVocab({ ...STARTER_VOCAB, ...(s.data() as Partial<Vocab>) });
-        else if (canEdit) void setDoc(doc(db, 'settings', 'vocab'), STARTER_VOCAB); // first run: seed the starter lists
+        if (!s.exists()) {
+          // First run: seed the starter lists, once.
+          if (canEdit) void setDoc(doc(db, 'settings', 'vocab'), { ...STARTER_VOCAB, schema: VOCAB_SCHEMA });
+          setVocab(STARTER_VOCAB);
+        } else {
+          const data = s.data() as Record<string, unknown>;
+          if (Number(data.schema ?? 1) < VOCAB_SCHEMA) {
+            // Classification v1.1: replace the untouched MVP starters, keep Amanda's own terms.
+            const { vocab: next } = upgradeVocab(data);
+            setVocab(next);
+            if (canEdit) void setDoc(doc(db, 'settings', 'vocab'), { ...next, schema: VOCAB_SCHEMA });
+          } else setVocab(vocabFrom(data));
+        }
         setVocabReady(true);
       },
       () => setVocabReady(true),

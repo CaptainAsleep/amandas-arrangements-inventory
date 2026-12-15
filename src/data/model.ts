@@ -5,6 +5,7 @@
 import type { StoredPhoto } from '../media/queue';
 import type { Status } from '../domain/types';
 import type { Vocab, VocabListKey } from '../domain/vocab';
+import { ALL_FIELDS, type Attrs } from '../domain/classification';
 
 export const FULLNESS = ['Empty', 'Quarter', 'Half', 'Three-quarters', 'Nearly full', 'Full'] as const;
 export type Fullness = 0 | 1 | 2 | 3 | 4 | 5;
@@ -47,10 +48,10 @@ export interface Product {
   description: string;
   kind: 'item' | 'arrangement';
   tracking: 'counted' | 'unique';
+  /** One of the nine v1.1 categories, or null while unclassified. */
   categoryId: string | null;
-  typeIds: string[];
-  designRoles: string[];
-  characteristics: string[];
+  /** Category fields (classification v1.1 §4), keyed by field. Values that no longer apply are kept, hidden. */
+  attrs: Attrs;
   colors: string[];
   seasons: string[];
   holidays: string[];
@@ -145,11 +146,16 @@ export function photoReminderReason(l: Pick<Location, 'photo' | 'fullness' | 'ph
 // ---------- products ----------
 
 /** R05: a product is complete once it has these; until then it shows as a draft. */
-export function missingForComplete(p: Pick<Product, 'photo' | 'name' | 'typeIds' | 'colors' | 'seasons' | 'holidays'>): string[] {
+/**
+ * Classification v1.1 §2: a complete entry has a name, category, reference
+ * photo, color and seasonal association (quantity and location come from
+ * stock). Category fields are never required.
+ */
+export function missingForComplete(p: Pick<Product, 'photo' | 'name' | 'categoryId' | 'colors' | 'seasons' | 'holidays'>): string[] {
   const missing: string[] = [];
   if (!p.name.trim()) missing.push('name');
+  if (!p.categoryId) missing.push('category');
   if (!p.photo) missing.push('photo');
-  if (!p.typeIds.length) missing.push('type');
   if (!p.colors.length) missing.push('color');
   if (!p.seasons.length && !p.holidays.length) missing.push('season or holiday');
   return missing;
@@ -157,17 +163,24 @@ export function missingForComplete(p: Pick<Product, 'photo' | 'name' | 'typeIds'
 
 // ---------- vocabulary merge ----------
 
-/** Which product (and tote) fields hold terms from each list. */
-export const VOCAB_FIELDS: Record<VocabListKey, { field: string; single: boolean }> = {
-  categories: { field: 'categoryId', single: true },
-  types: { field: 'typeIds', single: false },
-  designRoles: { field: 'designRoles', single: false },
-  characteristics: { field: 'characteristics', single: false },
-  colors: { field: 'colors', single: false },
-  seasons: { field: 'seasons', single: false },
-  holidays: { field: 'holidays', single: false },
-  packingGroups: { field: 'packingGroupId', single: true },
-};
+/** Which product (and tote) field holds terms from each list; category lists live under attrs. */
+export function vocabField(key: VocabListKey): { field: string; single: boolean }[] {
+  switch (key) {
+    case 'colors':
+    case 'seasons':
+    case 'holidays':
+      return [{ field: key, single: false }];
+    case 'packingGroups':
+      return [{ field: 'packingGroupId', single: true }];
+    default:
+      // Every field drawing on this list (Height on vessels and arrangements, etc.).
+      return ALL_FIELDS.filter((f) => f.list === key).map((f) => ({ field: `attrs.${f.key}`, single: f.kind === 'one' }));
+  }
+}
+
+function getPath(record: Record<string, unknown>, path: string): unknown {
+  return path.split('.').reduce<unknown>((o, k) => (o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined), record);
+}
 
 /**
  * Returns the field update needed to merge term `from` into `to` on one
@@ -178,17 +191,23 @@ export function mergedFieldValue(
   key: VocabListKey,
   from: string,
   to: string,
-): { field: string; value: unknown } | null {
-  const { field, single } = VOCAB_FIELDS[key];
-  const cur = record[field];
-  if (single) return cur === from ? { field, value: to } : null;
-  if (!Array.isArray(cur) || !cur.includes(from)) return null;
-  const next: string[] = [];
-  for (const v of cur as string[]) {
-    const id = v === from ? to : v;
-    if (!next.includes(id)) next.push(id);
+): { field: string; value: unknown }[] {
+  const out: { field: string; value: unknown }[] = [];
+  for (const { field, single } of vocabField(key)) {
+    const cur = getPath(record, field);
+    if (single) {
+      if (cur === from) out.push({ field, value: to });
+      continue;
+    }
+    if (!Array.isArray(cur) || !cur.includes(from)) continue;
+    const next: string[] = [];
+    for (const v of cur as string[]) {
+      const id = v === from ? to : v;
+      if (!next.includes(id)) next.push(id);
+    }
+    out.push({ field, value: next });
   }
-  return { field, value: next };
+  return out;
 }
 
 export function termName(vocab: Vocab, key: VocabListKey, id: string | null | undefined): string {

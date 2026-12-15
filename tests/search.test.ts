@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { facetCounts, filterProducts, filtersToParams, groupProducts, NO_FILTERS, paramsToFilters, type SearchContext } from '../src/domain/search';
+import {
+  byCategory,
+  byLocation,
+  facetCounts,
+  filterProducts,
+  filtersToParams,
+  NO_FILTERS,
+  paramsToFilters,
+  type SearchContext,
+} from '../src/domain/search';
 import { STARTER_VOCAB } from '../src/domain/vocab';
 import type { HoldingRow, Location, Place, Product } from '../src/data/model';
 
@@ -10,9 +19,7 @@ const prod = (id: string, o: Partial<Product>): Product => ({
   kind: 'item',
   tracking: 'counted',
   categoryId: null,
-  typeIds: [],
-  designRoles: [],
-  characteristics: [],
+  attrs: {},
   colors: [],
   seasons: [],
   holidays: [],
@@ -24,14 +31,21 @@ const prod = (id: string, o: Partial<Product>): Product => ({
 });
 
 // Acceptance step 4 setup: an organized tote (sunflowers only) and a mixed tote (sunflowers + other yellow florals).
-const vocab = {
-  ...STARTER_VOCAB,
-  types: [...STARTER_VOCAB.types, { id: 'sunflower', name: 'Sunflower', active: true }, { id: 'mum', name: 'Mum', active: true }],
-};
-const fallSunflower = prod('Fall sunflower', { typeIds: ['sunflower'], colors: ['yellow'], seasons: ['fall', 'summer'], packingGroupId: 'fall' });
-const yellowMum = prod('Yellow mum', { typeIds: ['mum'], colors: ['yellow'], seasons: ['fall'], packingGroupId: 'fall' });
-const springTulip = prod('Spring tulip', { typeIds: ['stem'], colors: ['yellow'], seasons: ['spring'], packingGroupId: 'spring' });
-const ornament = prod('Red-and-white ornament', { typeIds: ['ornament'], colors: ['red', 'white'], holidays: ['christmas'], packingGroupId: 'christmas-only' });
+const vocab = STARTER_VOCAB;
+const fallSunflower = prod('Fall sunflower stem', {
+  categoryId: 'florals',
+  colors: ['yellow'],
+  seasons: ['fall', 'summer'],
+  packingGroupId: 'fall',
+});
+const yellowMum = prod('Yellow mum bush', { categoryId: 'florals', colors: ['yellow'], seasons: ['fall'], packingGroupId: 'fall' });
+const springTulip = prod('Spring tulip', { categoryId: 'florals', colors: ['yellow'], seasons: ['spring'], packingGroupId: 'spring' });
+const ornament = prod('Red-and-white ornament', {
+  categoryId: 'ornaments',
+  colors: ['bright-red', 'white'],
+  holidays: ['christmas'],
+  packingGroupId: 'christmas-only',
+});
 const retired = prod('Old wreath', { status: 'retired', colors: ['yellow'] });
 const all = [fallSunflower, yellowMum, springTulip, ornament, retired];
 
@@ -39,79 +53,91 @@ const places: Place[] = [
   { id: 'unit', name: 'Storage unit', parentId: null, sort: 0 },
   { id: 'shelf', name: 'Shelf 2', parentId: 'unit', sort: 0 },
 ];
-const loc = (id: string, code: string, placeId: string | null): Location => ({ id, kind: 'tote', code, label: '', description: '', placeId, packingGroupId: null, fullness: 5, status: 'active' });
-const locations = [loc('t1', '001', 'shelf'), loc('t2', '002', null)];
-const h = (productId: string, locationId: string, qty: number): HoldingRow => ({ id: `${productId}-${locationId}`, productId, locationId, status: 'available', qty });
-const holdings = [h('Fall sunflower', 't1', 12), h('Fall sunflower', 't2', 6), h('Yellow mum', 't2', 10), h('Spring tulip', 't1', 4)];
+const loc = (id: string, code: string, placeId: string | null, kind: Location['kind'] = 'tote'): Location => ({
+  id,
+  kind,
+  code,
+  label: kind === 'staging' ? 'Sorting table' : '',
+  description: '',
+  placeId,
+  packingGroupId: null,
+  fullness: 5,
+  status: 'active',
+});
+const locations = [loc('t1', '001', 'shelf'), loc('t2', '002', null), loc('st', 'sorting', null, 'staging')];
+const h = (productId: string, locationId: string, qty: number, status: HoldingRow['status'] = 'available'): HoldingRow => ({
+  id: `${productId}-${locationId}-${status}`,
+  productId,
+  locationId,
+  status,
+  qty,
+});
+const holdings = [
+  h('Fall sunflower stem', 't1', 12),
+  h('Fall sunflower stem', 't2', 6),
+  h('Fall sunflower stem', 't2', 1, 'damaged'),
+  h('Yellow mum bush', 't2', 10),
+  h('Spring tulip', 'st', 4),
+];
 
-const ctx: SearchContext = {
-  vocab,
-  holdingsByProduct: new Map(['Fall sunflower', 'Yellow mum', 'Spring tulip'].map((id) => [id, holdings.filter((x) => x.productId === id)])),
-  locationById: new Map(locations.map((l) => [l.id, l])),
-  places,
-  placeById: new Map(places.map((p) => [p.id, p])),
-  isDraft: () => false,
+const ctxFor = (hs: HoldingRow[], extra: Partial<SearchContext> = {}): SearchContext => {
+  const byProduct = new Map<string, HoldingRow[]>();
+  for (const x of hs) byProduct.set(x.productId, [...(byProduct.get(x.productId) ?? []), x]);
+  return {
+    vocab,
+    holdingsByProduct: byProduct,
+    locationById: new Map(locations.map((l) => [l.id, l])),
+    places,
+    placeById: new Map(places.map((p) => [p.id, p])),
+    isDraft: () => false,
+    ...extra,
+  };
 };
+const ctx = ctxFor(holdings);
 const names = (ps: Product[]) => ps.map((p) => p.name).sort();
 
 describe('acceptance step 4: search yellow, narrow to fall sunflowers', () => {
   it('yellow finds every yellow item, never retired ones', () => {
-    expect(names(filterProducts(all, { ...NO_FILTERS, colors: ['yellow'] }, ctx))).toEqual(['Fall sunflower', 'Spring tulip', 'Yellow mum']);
+    expect(names(filterProducts(all, { ...NO_FILTERS, colors: ['yellow'] }, ctx))).toEqual([
+      'Fall sunflower stem',
+      'Spring tulip',
+      'Yellow mum bush',
+    ]);
   });
-  it('fall + sunflower narrows to the sunflowers, which sit in both totes', () => {
-    const r = filterProducts(all, { ...NO_FILTERS, colors: ['yellow'], seasons: ['fall'], types: ['sunflower'] }, ctx);
-    expect(names(r)).toEqual(['Fall sunflower']);
-    expect(ctx.holdingsByProduct.get(r[0]!.id)!.map((x) => x.locationId)).toEqual(['t1', 't2']);
+  it('fall + "sunflower" narrows to the sunflowers, which sit in both totes', () => {
+    const r = filterProducts(all, { ...NO_FILTERS, text: 'sunflower', colors: ['yellow'], seasons: ['fall'] }, ctx);
+    expect(names(r)).toEqual(['Fall sunflower stem']);
+    expect([...new Set(ctx.holdingsByProduct.get(r[0]!.id)!.map((x) => x.locationId))]).toEqual(['t1', 't2']);
   });
 });
 
 describe('R16: additional seasons', () => {
   it('a fall sunflower tagged summer shows up for yellow, fall-yellow and summer-yellow', () => {
     for (const seasons of [[], ['fall'], ['summer']]) {
-      expect(names(filterProducts(all, { ...NO_FILTERS, colors: ['yellow'], seasons }, ctx))).toContain('Fall sunflower');
+      expect(names(filterProducts(all, { ...NO_FILTERS, colors: ['yellow'], seasons }, ctx))).toContain('Fall sunflower stem');
     }
   });
 });
 
 describe('R15: more than one color', () => {
-  it('a red-and-white ornament is found by either color', () => {
-    expect(names(filterProducts(all, { ...NO_FILTERS, colors: ['red'] }, ctx))).toEqual(['Red-and-white ornament']);
+  it('a red-and-white ornament is found by either color, once', () => {
+    expect(names(filterProducts(all, { ...NO_FILTERS, colors: ['bright-red'] }, ctx))).toEqual(['Red-and-white ornament']);
     expect(names(filterProducts(all, { ...NO_FILTERS, colors: ['white'] }, ctx))).toEqual(['Red-and-white ornament']);
-  });
-  it('appears under each of its colors, marked, but counts once', () => {
-    const g = groupProducts([ornament], NO_FILTERS, vocab);
-    expect(g[0]!.count).toBe(1);
-    expect(g[0]!.colors.map((c) => c.colorId)).toEqual(['red', 'white']);
-    expect(g[0]!.colors[0]!.types[0]!.items[0]!.alsoUnder).toEqual(['white']);
-  });
-  it('with a color filter on, only that color forms a group', () => {
-    const g = groupProducts([ornament], { ...NO_FILTERS, colors: ['white'] }, vocab);
-    expect(g[0]!.colors.map((c) => c.colorId)).toEqual(['white']);
+    expect(filterProducts(all, { ...NO_FILTERS, colors: ['bright-red', 'white'] }, ctx)).toHaveLength(1);
   });
 });
 
-describe('R12 / clarification 1: packing group → color → type', () => {
-  it('keeps fall yellow apart from spring yellow, and fall sunflowers together apart from other fall yellows', () => {
-    const g = groupProducts([fallSunflower, yellowMum, springTulip], NO_FILTERS, vocab);
-    expect(g.map((x) => x.packingGroupId)).toEqual(['spring', 'fall']); // starter list order
-    const fall = g.find((x) => x.packingGroupId === 'fall')!;
-    expect(fall.colors.map((c) => c.colorId)).toEqual(['yellow']);
-    expect(fall.colors[0]!.types.map((t) => [t.typeId, t.items.map((i) => i.product.name)])).toEqual([
-      ['sunflower', ['Fall sunflower']],
-      ['mum', ['Yellow mum']],
-    ]);
-  });
-});
-
-describe('text and location search (R14)', () => {
-  it('matches tag names, not just item names', () => {
-    expect(names(filterProducts(all, { ...NO_FILTERS, text: 'christmas red' }, ctx))).toEqual(['Red-and-white ornament']);
+describe('text and location search (R14, v1.1 §2)', () => {
+  it('free text searches names and notes, not tags', () => {
+    expect(names(filterProducts(all, { ...NO_FILTERS, text: 'christmas' }, ctx))).toEqual([]);
+    const noted = prod('Blue vase', { description: 'Gold trim at the rim' });
+    expect(names(filterProducts([noted], { ...NO_FILTERS, text: 'gold trim' }, ctx))).toEqual(['Blue vase']);
   });
   it('finds what is in a tote by its number', () => {
-    expect(names(filterProducts(all, { ...NO_FILTERS, text: 'tote 002' }, ctx))).toEqual(['Fall sunflower', 'Yellow mum']);
+    expect(names(filterProducts(all, { ...NO_FILTERS, text: 'tote 002' }, ctx))).toEqual(['Fall sunflower stem', 'Yellow mum bush']);
   });
   it('a place finds everything in totes on it, at any depth', () => {
-    expect(names(filterProducts(all, { ...NO_FILTERS, locations: ['unit'] }, ctx))).toEqual(['Fall sunflower', 'Spring tulip']);
+    expect(names(filterProducts(all, { ...NO_FILTERS, locations: ['unit'] }, ctx))).toEqual(['Fall sunflower stem']);
   });
 });
 
@@ -124,9 +150,44 @@ describe('facet counts', () => {
   });
 });
 
+describe('Find views (Amanda, answer 3)', () => {
+  it('Items: one section per category in the brief’s order, unclassified last, empty ones left out', () => {
+    const loose = prod('Unsorted pick', { colors: ['yellow'] });
+    const s = byCategory([ornament, yellowMum, loose, fallSunflower]);
+    expect(s.map((x) => x.categoryId)).toEqual(['florals', 'ornaments', null]);
+    expect(s[0]!.products.map((p) => p.name)).toEqual(['Fall sunflower stem', 'Yellow mum bush']);
+  });
+  it('By Tote: matching quantities per place, each holding once, staging included', () => {
+    const s = byLocation([fallSunflower, yellowMum, springTulip], ctx);
+    expect(s.map((x) => x.location?.id)).toEqual(['t1', 't2', 'st']);
+    const t2 = s[1]!;
+    expect(t2.items.map((i) => [i.product.name, i.qty, i.available])).toEqual([
+      ['Fall sunflower stem', 7, 6],
+      ['Yellow mum bush', 10, 10],
+    ]);
+    expect(t2.pieces).toBe(17);
+  });
+  it('By Tote: an item with nothing placed stays findable', () => {
+    const draft = prod('New draft', { ownedQty: 0, availableQty: 0 });
+    const s = byLocation([draft], ctx);
+    expect(s[0]!.location).toBeNull();
+  });
+});
+
 describe('filters live in the address', () => {
   it('round-trip through URL parameters', () => {
-    const f = { ...NO_FILTERS, text: 'gold', colors: ['yellow', 'gold'], seasons: ['fall'], availableOnly: true };
+    const f = {
+      ...NO_FILTERS,
+      text: 'gold',
+      categories: ['vessels'],
+      colors: ['gold', 'navy'],
+      colorFamilies: ['blues'],
+      seasons: ['spring'],
+      excludeAllSeasons: true,
+      fullness: [1, 2],
+      attrs: { neckWidth: ['ideal'], embellishments: ['none'] },
+      availableOnly: true,
+    };
     expect(paramsToFilters(filtersToParams(f))).toEqual(f);
   });
 });

@@ -4,7 +4,7 @@
  *
  * What it surfaces, most useful first:
  *  1. The same item stored in more than one place.
- *  2. Related items (same packing group, color and type) spread across totes:
+ *  2. Related items (same packing group, color and category) spread across totes:
  *     like items together within a season, e.g. fall yellow sunflowers.
  *  3. Pieces sitting in staging that have a matching tote with room.
  *
@@ -21,10 +21,11 @@ export interface Opportunity {
   key: string;
   kind: 'item' | 'group' | 'staged';
   productIds: string[];
-  /** packing group, first color and first type shared by the group. */
+  /** packing group, first color and category shared by the group. */
   packingGroupId: string | null;
   colorId: string | null;
-  typeId: string | null;
+  /** Category (v1.1); replaces the MVP's type. */
+  categoryId: string | null;
   holdings: HoldingRow[];
   locationIds: string[];
   pieces: number;
@@ -106,7 +107,7 @@ export function findOpportunities(products: Product[], holdings: HoldingRow[], l
       productIds: [pid],
       packingGroupId: p.packingGroupId,
       colorId: p.colors[0] ?? null,
-      typeId: p.typeIds[0] ?? null,
+      categoryId: p.categoryId ?? null,
       holdings: hs,
       locationIds: locs(hs),
       pieces: pieces(hs),
@@ -114,25 +115,25 @@ export function findOpportunities(products: Product[], holdings: HoldingRow[], l
     });
   }
 
-  // 2. Related items (packing group · color · type) spread across places.
+  // 2. Related items (packing group · color · category) spread across places.
   const byGroup = new Map<string, HoldingRow[]>();
   for (const h of live) {
     const p = productById.get(h.productId)!;
-    if (!p.packingGroupId || !p.colors[0] || !p.typeIds[0]) continue;
-    const k = `${p.packingGroupId}|${p.colors[0]}|${p.typeIds[0]}`;
+    if (!p.packingGroupId || !p.colors[0] || !p.categoryId) continue;
+    const k = `${p.packingGroupId}|${p.colors[0]}|${p.categoryId}`;
     byGroup.set(k, [...(byGroup.get(k) ?? []), h]);
   }
   for (const [k, hs] of byGroup) {
     const pids = [...new Set(hs.map((h) => h.productId))];
     if (pids.length < 2 || locs(hs).length < 2) continue;
-    const [pg, color, type] = k.split('|') as [string, string, string];
+    const [pg, color, category] = k.split('|') as [string, string, string];
     out.push({
       key: `group:${sig(hs)}`,
       kind: 'group',
       productIds: pids,
       packingGroupId: pg,
       colorId: color,
-      typeId: type,
+      categoryId: category,
       holdings: hs,
       locationIds: locs(hs),
       pieces: pieces(hs),
@@ -157,7 +158,7 @@ export function findOpportunities(products: Product[], holdings: HoldingRow[], l
       productIds: [h.productId],
       packingGroupId: p.packingGroupId,
       colorId: p.colors[0] ?? null,
-      typeId: p.typeIds[0] ?? null,
+      categoryId: p.categoryId ?? null,
       holdings: [h],
       locationIds: [h.locationId],
       pieces: h.qty,

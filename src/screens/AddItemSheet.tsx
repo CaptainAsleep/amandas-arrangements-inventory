@@ -61,7 +61,7 @@ export function AddItemSheet({ locationId, onClose }: { locationId: string; onCl
       .slice(0, 60);
   }, [products, search]);
 
-  const isArrangement = existing ? existing.kind === 'arrangement' : draft.kind === 'arrangement';
+  const isArrangement = existing ? existing.kind === 'arrangement' : draft.categoryId === 'finished-arrangements';
   const unique = existing ? existing.tracking === 'unique' : isArrangement;
 
   function reset() {
@@ -90,8 +90,8 @@ export function AddItemSheet({ locationId, onClose }: { locationId: string; onCl
       let productId = existing?.id;
       if (!productId) {
         if (!draft.name.trim()) throw new Error('Give it a name.');
-        productId = await createProduct(db, { ...draft, tracking: draft.kind === 'arrangement' ? 'unique' : 'counted' }, newOpId());
-        if (draft.kind === 'arrangement') {
+        productId = await createProduct(db, { ...draft, tracking: isArrangement ? 'unique' : 'counted' }, newOpId());
+        if (isArrangement) {
           const cents = valueKind === 'estimate' ? Math.round(Number.parseFloat(estimate) * 100) : null;
           await updateProduct(db, productId, {
             value: valueKind === 'estimate' && Number.isFinite(cents) ? { cents, basis: 'estimate' } : { cents: null, basis: 'unknown' },
@@ -202,14 +202,7 @@ export function AddItemSheet({ locationId, onClose }: { locationId: string; onCl
               setPhoto({ img, url: img.preview ? URL.createObjectURL(img.preview) : null });
             }}
           />
-          <div className="chips__list" role="radiogroup" aria-label="Kind">
-            {(['item', 'arrangement'] as const).map((k) => (
-              <button key={k} type="button" className={`chip ${draft.kind === k ? 'chip--on' : ''}`} aria-pressed={draft.kind === k} onClick={() => setDraft({ ...draft, kind: k })}>
-                {k === 'item' ? 'Item (counted)' : 'Arrangement or unique piece'}
-              </button>
-            ))}
-          </div>
-          <ProductFields draft={draft} onChange={setDraft} />
+          <ProductFields draft={draft} onChange={setDraft} followSuggestion />
         </>
       )}
 

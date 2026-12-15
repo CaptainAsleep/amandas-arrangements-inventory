@@ -14,7 +14,8 @@ import { useUploads } from '../media/UploadsProvider';
 import { Sheet } from '../ui/Sheet';
 import { Empty, Field } from '../ui/controls';
 import { ChangeSheet } from './ChangeSheet';
-import { ProductFields, type ProductDraft } from './ProductFields';
+import { describeValue, ProductFields, type ProductDraft } from './ProductFields';
+import { categoryName, fieldsFor } from '../domain/classification';
 
 const SOURCE_LABEL: Record<string, string> = {
   receipt: 'Receipt',
@@ -32,7 +33,12 @@ export function ProductPage() {
   const { ready, productById } = useInventory();
   const p = id ? productById.get(id) : undefined;
   if (!ready) return <p className="muted">Loading…</p>;
-  if (!p) return <p>Item not found. <Link to="/find">Back</Link></p>;
+  if (!p)
+    return (
+      <p>
+        Item not found. <Link to="/find">Back</Link>
+      </p>
+    );
   return <ProductView p={p} />;
 }
 
@@ -68,16 +74,19 @@ function ProductView({ p }: { p: Product }) {
   const here = holdings.filter((h) => h.productId === p.id).sort((a, b) => a.locationId.localeCompare(b.locationId));
   const missing = missingForComplete(p);
   const names = (key: VocabListKey, ids: string[]) => ids.map((i) => termName(vocab, key, i)).join(', ');
+  // Category fields in the brief's order; a measurement not taken shows as unknown, never 0 (§2).
+  const categoryDetails: [string, string][] = fieldsFor(p.categoryId, p.attrs).map((f) => {
+    const shown = describeValue(vocab, f, p.attrs[f.key]);
+    return [f.label, shown || (f.kind === 'number' ? 'Unknown' : f.kind === 'fullness' ? 'Unrated' : '')];
+  });
   const details: [string, string][] = (
     [
-      ['Type', names('types', p.typeIds)],
+      ['Category', categoryName(p.categoryId)],
+      ...categoryDetails,
       ['Colors', names('colors', p.colors)],
       ['Seasons', names('seasons', p.seasons)],
       ['Holidays', names('holidays', p.holidays)],
       ['Packs with', p.packingGroupId ? termName(vocab, 'packingGroups', p.packingGroupId) : ''],
-      ['Category', p.categoryId ? termName(vocab, 'categories', p.categoryId) : ''],
-      ['Design roles', names('designRoles', p.designRoles)],
-      ['Traits', names('characteristics', p.characteristics)],
     ] as [string, string][]
   ).filter(([, v]) => v);
 
@@ -168,7 +177,10 @@ function ProductView({ p }: { p: Product }) {
                       </div>
                       <span className="row__qty">{h.qty}</span>
                       {canEdit ? (
-                        <button className="btn btn--quiet btn--small" onClick={() => setChanging({ locationId: h.locationId, status: h.status, qty: h.qty })}>
+                        <button
+                          className="btn btn--quiet btn--small"
+                          onClick={() => setChanging({ locationId: h.locationId, status: h.status, qty: h.qty })}
+                        >
                           Change
                         </button>
                       ) : (
@@ -197,11 +209,17 @@ function ProductView({ p }: { p: Product }) {
                             {l.retailer ?? 'Receipt'}
                           </Link>
                         ) : (
-                          <span className="row__title">{l.source === 'receipt' && l.retailer ? l.retailer : (SOURCE_LABEL[l.source] ?? l.source)}</span>
+                          <span className="row__title">
+                            {l.source === 'receipt' && l.retailer ? l.retailer : (SOURCE_LABEL[l.source] ?? l.source)}
+                          </span>
                         )}
                         <div className="card__meta">
                           {l.acquiredOn ? formatDate(l.acquiredOn) : 'Date unknown'} ·{' '}
-                          {l.cost.state === 'documented' ? `${money(l.cost.unitCents ?? 0)} each` : l.cost.state === 'zero' ? 'No cost' : 'Cost unknown'}
+                          {l.cost.state === 'documented'
+                            ? `${money(l.cost.unitCents ?? 0)} each`
+                            : l.cost.state === 'zero'
+                              ? 'No cost'
+                              : 'Cost unknown'}
                         </div>
                       </div>
                       <span className="row__qty">{l.units}</span>
@@ -226,7 +244,8 @@ function ProductView({ p }: { p: Product }) {
                         <span className="row__title">{r.reason}</span>
                         <div className="card__meta">
                           {formatDate(r.date)} · cost {money(r.costRetiredCents)}
-                          {r.unknownCostUnits ? ` + ${r.unknownCostUnits} of unknown cost` : ''} · {r.method === 'manual' ? 'chosen purchases' : 'oldest first'}
+                          {r.unknownCostUnits ? ` + ${r.unknownCostUnits} of unknown cost` : ''} ·{' '}
+                          {r.method === 'manual' ? 'chosen purchases' : 'oldest first'}
                         </div>
                       </div>
                       <span className="row__qty">{r.qty}</span>
@@ -240,7 +259,15 @@ function ProductView({ p }: { p: Product }) {
       </div>
 
       {editing && <EditProductSheet p={p} onClose={() => setEditing(false)} />}
-      {changing && <ChangeSheet productId={p.id} locationId={changing.locationId} status={changing.status} max={changing.qty} onClose={() => setChanging(null)} />}
+      {changing && (
+        <ChangeSheet
+          productId={p.id}
+          locationId={changing.locationId}
+          status={changing.status}
+          max={changing.qty}
+          onClose={() => setChanging(null)}
+        />
+      )}
     </section>
   );
 }
@@ -250,11 +277,8 @@ function EditProductSheet({ p, onClose }: { p: Product; onClose: () => void }) {
   const [draft, setDraft] = useState<ProductDraft>({
     name: p.name,
     description: p.description,
-    kind: p.kind,
     categoryId: p.categoryId,
-    typeIds: p.typeIds,
-    designRoles: p.designRoles,
-    characteristics: p.characteristics,
+    attrs: { ...(p.attrs ?? {}) },
     colors: p.colors,
     seasons: p.seasons,
     holidays: p.holidays,
@@ -268,9 +292,10 @@ function EditProductSheet({ p, onClose }: { p: Product; onClose: () => void }) {
     if (!db) return;
     if (!draft.name.trim()) return setError('Give it a name.');
     setBusy(true);
-    const { kind: _k, ...fields } = draft;
-    void _k;
-    const patch: Parameters<typeof updateProduct>[2] = { ...fields, name: draft.name.trim() };
+    const patch: Parameters<typeof updateProduct>[2] = { ...draft, name: draft.name.trim() };
+    // A Finished Arrangement is one distinct piece (v1.1 §4.9); counted items stay counted.
+    if (draft.categoryId === 'finished-arrangements') patch.kind = 'arrangement';
+    else if (p.kind === 'arrangement') patch.kind = 'item';
     if (p.kind === 'arrangement' && p.value?.basis !== 'receipt') {
       const cents = Math.round(Number.parseFloat(estimate) * 100);
       patch.value = estimate.trim() && Number.isFinite(cents) ? { cents, basis: 'estimate' } : { cents: null, basis: 'unknown' };

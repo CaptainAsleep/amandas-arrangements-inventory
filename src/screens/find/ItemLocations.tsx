@@ -7,7 +7,9 @@ import { STATUS_LABELS } from '../../domain/types';
 export function ItemLocations({ holdings, highlight }: { holdings: HoldingRow[]; highlight?: Set<string> }) {
   const { locationById, placeById } = useInventory();
   if (!holdings.length) return <span className="card__meta">None on hand</span>;
-  const rows = [...holdings].sort((a, b) => (locationById.get(a.locationId)?.code ?? 'zzz').localeCompare(locationById.get(b.locationId)?.code ?? 'zzz'));
+  const rows = [...holdings].sort((a, b) =>
+    (locationById.get(a.locationId)?.code ?? 'zzz').localeCompare(locationById.get(b.locationId)?.code ?? 'zzz'),
+  );
   return (
     <ul className="where">
       {rows.map((h) => {

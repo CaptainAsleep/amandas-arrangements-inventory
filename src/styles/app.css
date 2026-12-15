@@ -2004,3 +2004,109 @@ input[type='date']::-webkit-calendar-picker-indicator {
   margin-top: 0.25rem;
   font-size: 0.8rem;
 }
+
+/* ---------- Classification v1.1 ---------- */
+/* Fullness: five neutral circles (no stars, no red-to-green). */
+.dots {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+.dot {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink-soft, #6b6259);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.dot--on {
+  background: var(--ink, #2b2622);
+  color: var(--paper, #fcf9f1);
+}
+.dot:focus-visible {
+  outline: 2px solid var(--sage);
+  outline-offset: 2px;
+}
+.dots__label {
+  margin-left: 0.25rem;
+  font-size: 0.9rem;
+  color: var(--ink-soft, #6b6259);
+}
+/* Colors grouped by family */
+.color-family {
+  display: grid;
+  gap: 0.3rem;
+  margin-top: 0.6rem;
+}
+.color-family__name,
+.list-group-heading {
+  font-family: var(--font-body);
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-soft, #6b6259);
+}
+.list-group-heading {
+  margin: 1.5rem 0 0.4rem;
+  font-weight: 600;
+}
+.color-picker__add {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+}
+.color-filter {
+  border-top: 1px solid var(--line, #e4ddd2);
+  padding: 0.35rem 0;
+}
+.color-filter summary {
+  cursor: pointer;
+  padding: 0.35rem 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 36px;
+  align-items: center;
+}
+.color-filter__on {
+  font-size: 0.85rem;
+  color: var(--sage);
+}
+.color-filter .chips__list {
+  padding: 0.25rem 0 0.5rem;
+}
+.filter-hint {
+  margin: 0 0 0.4rem;
+  font-size: 0.85rem;
+}
+.filter-check {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin: -0.25rem 0 0.75rem;
+}
+.section-single {
+  font-family: var(--font-title);
+  font-size: 1.15rem;
+  margin: 0.75rem 0;
+}
+.grid-cards--small {
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+}
+.tote-link {
+  margin: 0.25rem 0 0.5rem;
+  font-size: 0.9rem;
+}
+.term-row__name {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+}
+.term-scope {
+  font-size: 0.8rem;
+}

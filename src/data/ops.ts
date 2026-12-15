@@ -18,8 +18,9 @@ import {
   writeBatch,
   type Firestore,
 } from 'firebase/firestore';
+import { SCOPED_LISTS } from '../domain/classification';
 import { addTerm, reorderTerms, type PackingGroup, type Term, type Vocab, type VocabListKey } from '../domain/vocab';
-import { mergedFieldValue, nextToteCode, VOCAB_FIELDS, type Fullness, type Location, type Place, type Product, type Reserve } from './model';
+import { mergedFieldValue, nextToteCode, vocabField, type Fullness, type Location, type Place, type Product, type Reserve } from './model';
 
 // ---------- word lists ----------
 
@@ -28,9 +29,22 @@ async function saveList(db: Firestore, key: VocabListKey, list: Term[]): Promise
 }
 
 /** Adds (or reactivates) a term mid-entry and returns it. */
-export async function addVocabTerm(db: Firestore, vocab: Vocab, key: VocabListKey, name: string): Promise<Term> {
+export async function addVocabTerm(
+  db: Firestore,
+  vocab: Vocab,
+  key: VocabListKey,
+  name: string,
+  /** For a color: its family. For a shared term: the category it's being added in (answer 2: not every category). */
+  scope?: { family?: string; category?: string },
+): Promise<Term> {
   const extra =
-    key === 'packingGroups' ? ({ retrieve: '', return: '', match: { seasons: [], holidays: [] } } as Omit<PackingGroup, keyof Term>) : undefined;
+    key === 'packingGroups'
+      ? ({ retrieve: '', return: '', match: { seasons: [], holidays: [] } } as Omit<PackingGroup, keyof Term>)
+      : key === 'colors'
+        ? { families: scope?.family ? [scope.family] : [] }
+        : (SCOPED_LISTS as string[]).includes(key)
+          ? { categories: scope?.category ? [scope.category] : [] }
+          : undefined;
   const { list, term } = addTerm(vocab[key] as Term[], name, extra as never);
   await saveList(db, key, list);
   return term;
@@ -52,22 +66,27 @@ export async function reorderVocabTerms(db: Firestore, vocab: Vocab, key: VocabL
  */
 export async function mergeVocabTerms(db: Firestore, vocab: Vocab, key: VocabListKey, from: string, to: string): Promise<number> {
   if (from === to) return 0;
-  const { field, single } = VOCAB_FIELDS[key];
   const targets = ['products', ...(key === 'packingGroups' ? ['locations'] : [])];
   let changed = 0;
   for (const col of targets) {
-    const q = single ? query(collection(db, col), where(field, '==', from)) : query(collection(db, col), where(field, 'array-contains', from));
-    const snap = await getDocs(q);
-    for (let i = 0; i < snap.docs.length; i += 400) {
-      const batch = writeBatch(db);
-      for (const d of snap.docs.slice(i, i + 400)) {
-        const upd = mergedFieldValue(d.data(), key, from, to);
-        if (upd) {
-          batch.update(d.ref, { [upd.field]: upd.value, updatedAt: serverTimestamp() });
+    const seen = new Set<string>();
+    for (const { field, single } of vocabField(key)) {
+      const q = single ? query(collection(db, col), where(field, '==', from)) : query(collection(db, col), where(field, 'array-contains', from));
+      const snap = await getDocs(q);
+      for (let i = 0; i < snap.docs.length; i += 400) {
+        const batch = writeBatch(db);
+        let n = 0;
+        for (const d of snap.docs.slice(i, i + 400)) {
+          if (seen.has(d.id)) continue; // one record using the term in two fields is updated once, with both
+          seen.add(d.id);
+          const upd = mergedFieldValue(d.data(), key, from, to);
+          if (!upd.length) continue;
+          batch.update(d.ref, { ...Object.fromEntries(upd.map((u) => [u.field, u.value])), updatedAt: serverTimestamp() });
           changed++;
+          n++;
         }
+        if (n) await batch.commit();
       }
-      await batch.commit();
     }
   }
   const list = (vocab[key] as Term[]).map((t) => (t.id === from ? { ...t, active: false, mergedInto: to } : t));

@@ -157,9 +157,8 @@ export interface NewProduct {
   tracking?: Tracking;
   description?: string;
   categoryId?: string | null;
-  typeIds?: string[];
-  designRoles?: string[];
-  characteristics?: string[];
+  /** Category fields (classification v1.1). */
+  attrs?: Record<string, unknown>;
   colors?: string[];
   seasons?: string[];
   holidays?: string[];
@@ -170,7 +169,8 @@ export interface NewProduct {
 /** Creates a product with zero stock. Only a name is required (drafts allowed, R05). */
 export async function createProduct(db: Firestore, input: NewProduct, id: string = newOpId()): Promise<string> {
   if (!input.name.trim()) throw new StockError('A product needs a name.');
-  const kind = input.kind ?? 'item';
+  // A Finished Arrangement is one record per distinct piece (v1.1 §4.9).
+  const kind = input.kind ?? (input.categoryId === 'finished-arrangements' ? 'arrangement' : 'item');
   const batch = writeBatch(db);
   batch.set(doc(db, 'products', id), {
     name: input.name.trim(),
@@ -178,9 +178,7 @@ export async function createProduct(db: Firestore, input: NewProduct, id: string
     kind,
     tracking: input.tracking ?? (kind === 'arrangement' ? 'unique' : 'counted'),
     categoryId: input.categoryId ?? null,
-    typeIds: input.typeIds ?? [],
-    designRoles: input.designRoles ?? [],
-    characteristics: input.characteristics ?? [],
+    attrs: input.attrs ?? {},
     colors: input.colors ?? [],
     seasons: input.seasons ?? [],
     holidays: input.holidays ?? [],

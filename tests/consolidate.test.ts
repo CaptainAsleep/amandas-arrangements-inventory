@@ -3,7 +3,7 @@ import { findOpportunities } from '../src/domain/consolidate';
 import type { HoldingRow, Location, Product } from '../src/data/model';
 
 const prod = (id: string, o: Partial<Product>): Product => ({
-  id, name: id, description: '', kind: 'item', tracking: 'counted', categoryId: null, typeIds: [], designRoles: [], characteristics: [],
+  id, name: id, description: '', kind: 'item', tracking: 'counted', categoryId: null, attrs: {},
   colors: [], seasons: [], holidays: [], packingGroupId: null, status: 'active', ownedQty: 0, availableQty: 0, ...o,
 });
 const tote = (code: string, fullness: number, pg: string | null = null): Location => ({
@@ -14,9 +14,9 @@ const h = (productId: string, locationId: string, qty: number, status: HoldingRo
 
 // The requirements' example: a FULL tote holds half sunflowers and half other yellow florals;
 // more sunflowers turn up elsewhere.
-const sunflower = prod('sunflower', { packingGroupId: 'fall', colors: ['yellow'], typeIds: ['sunflower'] });
-const sunflower2 = prod('sunflower-short', { packingGroupId: 'fall', colors: ['yellow'], typeIds: ['sunflower'] });
-const mum = prod('mum', { packingGroupId: 'fall', colors: ['yellow'], typeIds: ['mum'] });
+const sunflower = prod('sunflower', { packingGroupId: 'fall', colors: ['yellow'], categoryId: 'florals' });
+const sunflower2 = prod('sunflower-short', { packingGroupId: 'fall', colors: ['yellow'], categoryId: 'florals' });
+const mum = prod('mum', { packingGroupId: 'fall', colors: ['yellow'], categoryId: 'greenery' });
 const full = tote('002', 5, 'fall');
 const roomy = tote('001', 3, 'fall');
 const spare = tote('007', 1, 'fall');
@@ -51,7 +51,7 @@ describe('R13 consolidation, using the requirements’ example', () => {
   });
 
   it('keeps fall yellow apart from spring yellow', () => {
-    const spring = prod('tulip', { packingGroupId: 'spring', colors: ['yellow'], typeIds: ['sunflower'] });
+    const spring = prod('tulip', { packingGroupId: 'spring', colors: ['yellow'], categoryId: 'florals' });
     const ops = findOpportunities([sunflower, spring], [h('sunflower', 't001', 8), h('tulip', 't007', 6)], [roomy, spare]);
     expect(ops.filter((o) => o.kind === 'group')).toHaveLength(0);
   });

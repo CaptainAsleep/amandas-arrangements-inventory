@@ -1,3 +1,4 @@
+import { CLASS_LIST_KEYS, ID, STARTER_COLORS, STARTER_LISTS, type ColorTerm, type ScopedTerm } from './classification';
 /**
  * Editable word lists (Amanda's clarification 4). Every term has a stable id
  * so renaming is just editing `name`, and deactivating keeps history intact.
@@ -19,24 +20,24 @@ export interface PackingGroup extends Term {
   match: { seasons: string[]; holidays: string[] };
 }
 
-export interface Vocab {
-  categories: Term[];
-  types: Term[];
-  designRoles: Term[];
-  characteristics: Term[];
-  colors: Term[];
+type ClassLists = { -readonly [K in keyof typeof STARTER_LISTS]: (typeof STARTER_LISTS)[K] };
+
+/** settings/vocab. Schema 2 = classification v1.1. */
+export interface Vocab extends ClassLists {
+  colors: ColorTerm[];
   seasons: Term[];
   holidays: Term[];
   packingGroups: PackingGroup[];
 }
 
 export type VocabListKey = keyof Vocab;
+export const VOCAB_SCHEMA = 2;
 
 export function slug(name: string): string {
   return name
     .toLowerCase()
     .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .replace(/&/g, ' and ')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
@@ -44,34 +45,34 @@ export function slug(name: string): string {
 
 const terms = (...names: string[]): Term[] => names.map((name) => ({ id: slug(name), name, active: true }));
 
-const group = (
-  name: string,
-  retrieve: string,
-  ret: string,
-  seasons: string[],
-  holidays: string[],
-): PackingGroup => ({ id: slug(name), name, active: true, retrieve, return: ret, match: { seasons, holidays } });
+const group = (name: string, retrieve: string, ret: string, seasons: string[], holidays: string[]): PackingGroup => ({
+  id: slug(name),
+  name,
+  active: true,
+  retrieve,
+  return: ret,
+  match: { seasons, holidays },
+});
 
-/** Starting point only; Amanda edits all of it in Settings. */
+/** Seasons, holidays and packing groups as first seeded (MVP); kept as they are under v1.1. */
+const STARTER_SEASONS = terms('Spring', 'Summer', 'Fall', 'Winter');
+const ALL_SEASONS: Term = { id: ID.allSeasons, name: 'All Seasons', active: true };
+
+/** Starting point only; Amanda edits all of it in Settings. Seeded once. */
 export const STARTER_VOCAB: Vocab = {
-  categories: terms('Florals', 'Greenery', 'Wreaths & Garlands', 'Vessels', 'Ornaments', 'Ribbon', 'Accents', 'Lighting', 'Arrangements'),
-  types: terms(
-    'Stem', 'Bush', 'Bouquet', 'Spray', 'Pick', 'Berries', 'Branch', 'Garland', 'Wreath', 'Swag',
-    'Vase', 'Urn', 'Basket', 'Bowl', 'Ornament', 'Ribbon', 'Candle', 'Figurine', 'Filler',
-  ),
-  designRoles: terms('Focal', 'Secondary', 'Filler', 'Background stem', 'Line', 'Accent', 'Trailing', 'Texture'),
-  characteristics: terms(
-    'Tall', 'Short', 'Long stem', 'Flexible', 'Wispy', 'Full', 'Trailing', 'Metallic', 'Glitter', 'Frosted',
-    'Matte', 'Real touch', 'Weighted', 'Battery lit',
-  ),
-  colors: terms(
-    'Red', 'Burgundy', 'Pink', 'Blush', 'Orange', 'Rust', 'Yellow', 'Gold', 'Green', 'Sage', 'Blue', 'Purple',
-    'Lavender', 'White', 'Ivory', 'Brown', 'Black', 'Silver', 'Copper',
-  ),
-  seasons: terms('Spring', 'Summer', 'Fall', 'Winter'),
+  ...(structuredClone(STARTER_LISTS) as ClassLists),
+  colors: structuredClone(STARTER_COLORS),
+  seasons: [...STARTER_SEASONS, ALL_SEASONS],
   holidays: terms(
-    'Christmas', 'New Year', "Valentine's Day", "St. Patrick's Day", 'Easter', "Mother's Day", 'Fourth of July',
-    'Halloween', 'Thanksgiving',
+    'Christmas',
+    'New Year',
+    "Valentine's Day",
+    "St. Patrick's Day",
+    'Easter',
+    "Mother's Day",
+    'Fourth of July',
+    'Halloween',
+    'Thanksgiving',
   ),
   packingGroups: [
     group('Christmas only', 'Beginning of Christmas', 'After Christmas', [], ['christmas']),
@@ -87,6 +88,121 @@ export const STARTER_VOCAB: Vocab = {
   ],
 };
 
+// ---------- upgrade from the MVP lists (schema 1) ----------
+
+/** The MVP's starter terms, to tell untouched starters from Amanda's own additions. */
+const MVP_STARTERS: Record<string, string[]> = {
+  categories: ['Florals', 'Greenery', 'Wreaths & Garlands', 'Vessels', 'Ornaments', 'Ribbon', 'Accents', 'Lighting', 'Arrangements'],
+  types: [
+    'Stem',
+    'Bush',
+    'Bouquet',
+    'Spray',
+    'Pick',
+    'Berries',
+    'Branch',
+    'Garland',
+    'Wreath',
+    'Swag',
+    'Vase',
+    'Urn',
+    'Basket',
+    'Bowl',
+    'Ornament',
+    'Ribbon',
+    'Candle',
+    'Figurine',
+    'Filler',
+  ],
+  designRoles: ['Focal', 'Secondary', 'Filler', 'Background stem', 'Line', 'Accent', 'Trailing', 'Texture'],
+  characteristics: [
+    'Tall',
+    'Short',
+    'Long stem',
+    'Flexible',
+    'Wispy',
+    'Full',
+    'Trailing',
+    'Metallic',
+    'Glitter',
+    'Frosted',
+    'Matte',
+    'Real touch',
+    'Weighted',
+    'Battery lit',
+  ],
+  colors: [
+    'Red',
+    'Burgundy',
+    'Pink',
+    'Blush',
+    'Orange',
+    'Rust',
+    'Yellow',
+    'Gold',
+    'Green',
+    'Sage',
+    'Blue',
+    'Purple',
+    'Lavender',
+    'White',
+    'Ivory',
+    'Brown',
+    'Black',
+    'Silver',
+    'Copper',
+  ],
+};
+
+export interface VocabUpgrade {
+  vocab: Vocab;
+  /** Terms Amanda added or renamed under the old lists, which can't be placed without asking her. */
+  needsDecision: { list: string; name: string }[];
+}
+
+/**
+ * Builds the v1.1 lists from a schema-1 settings/vocab document. Seasons,
+ * holidays and packing groups are kept exactly as they are (All Seasons is
+ * added). Untouched MVP starter terms are replaced by the v1.1 lists. Any term
+ * Amanda added or renamed herself is reported rather than mapped by guesswork;
+ * it is kept under `legacy` so nothing is lost. Products are not touched.
+ */
+export function upgradeVocab(old: Record<string, unknown>): VocabUpgrade {
+  const needsDecision: { list: string; name: string }[] = [];
+  const legacy: Record<string, Term[]> = {};
+  for (const [list, names] of Object.entries(MVP_STARTERS)) {
+    const terms = Array.isArray(old[list]) ? (old[list] as Term[]) : [];
+    const own = terms.filter((t) => !(names.includes(t.name) && t.id === slug(t.name)));
+    if (own.length) {
+      legacy[list] = own;
+      for (const t of own) needsDecision.push({ list, name: t.name });
+    }
+  }
+  const keep = <K extends 'seasons' | 'holidays' | 'packingGroups'>(k: K): Vocab[K] =>
+    (Array.isArray(old[k]) ? old[k] : STARTER_VOCAB[k]) as Vocab[K];
+  const seasons = keep('seasons');
+  const vocab: Vocab = {
+    ...structuredClone(STARTER_VOCAB),
+    seasons: seasons.some((s) => s.id === ID.allSeasons) ? seasons : [...seasons, ALL_SEASONS],
+    holidays: keep('holidays'),
+    packingGroups: keep('packingGroups'),
+  };
+  // A v1.1 list that already exists (an interrupted earlier upgrade) is kept as is. Lists the MVP also
+  // had under the same name (Design Roles, Characteristics) were handled above: starters replaced,
+  // Amanda's own terms kept under legacy.
+  for (const k of CLASS_LIST_KEYS)
+    if (!(k in MVP_STARTERS) && Array.isArray(old[k])) (vocab as unknown as Record<string, unknown>)[k] = old[k];
+  if (Object.keys(legacy).length) (vocab as unknown as Record<string, unknown>).legacy = legacy;
+  return { vocab, needsDecision };
+}
+
+/** Merges a stored document over the starters so a list added later still appears. */
+export function vocabFrom(stored: Record<string, unknown>): Vocab {
+  return { ...STARTER_VOCAB, ...(stored as Partial<Vocab>) };
+}
+
+export type { ColorTerm, ScopedTerm };
+
 /**
  * Suggest a packing group from an item's season and holiday tags.
  * A group matches when ALL of its tags are on the item; the match with the
@@ -94,10 +210,7 @@ export const STARTER_VOCAB: Vocab = {
  * "Christmas only"). Ties keep list order. Inactive groups are ignored.
  * Amanda can always override the suggestion.
  */
-export function suggestPackingGroup(
-  groups: PackingGroup[],
-  tags: { seasons: string[]; holidays: string[] },
-): PackingGroup | null {
+export function suggestPackingGroup(groups: PackingGroup[], tags: { seasons: string[]; holidays: string[] }): PackingGroup | null {
   const seasons = new Set(tags.seasons);
   const holidays = new Set(tags.holidays);
   let best: PackingGroup | null = null;

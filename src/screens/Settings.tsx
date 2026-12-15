@@ -12,7 +12,7 @@ export function Settings() {
         <li>
           <Link to="/settings/lists">
             <strong>Word lists</strong>
-            <span className="muted">Packing groups, types, design roles, characteristics, colors, seasons, holidays.</span>
+            <span className="muted">Colors, seasons, packing groups, and every category's choices.</span>
           </Link>
         </li>
         <li>
