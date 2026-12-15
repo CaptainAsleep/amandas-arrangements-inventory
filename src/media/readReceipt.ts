@@ -1,5 +1,6 @@
 /**
- * Reads the store, location, date and totals off a receipt photo or PDF
+ * Reads the store, location, date, totals and line items off a receipt —
+ * one photo, several overlapping sections of a long receipt, or a PDF —
  * with Gemini through Firebase AI Logic (R01c). Everything it returns is
  * shown to Amanda to check before anything is saved; manual entry always works.
  *
@@ -64,11 +65,36 @@ const schema = Schema.object({
   },
 });
 
-const PROMPT = `This is a photo or PDF of a store receipt. Read only what is printed.
-Return the store name, the store's city and state, the purchase date, and the subtotal, receipt-level discount, sales tax and total.
-Also list every purchased item line with its item number, description, quantity, unit price, any sale/regular price, any discount on that line, and the line amount.
+const RULES = `Read only what is printed.
+List every purchased item line with its item number, description, quantity, unit price, any sale/regular price, any discount on that line, and the line amount.
 A discount or coupon printed under an item belongs to that item.
 Use null for anything you can't read clearly rather than guessing. Dates must be YYYY-MM-DD.`;
+
+/** Instructions for one reading; exported for tests. */
+export function promptFor(parts: number, mode: 'receipt' | 'page', isPdf: boolean): string {
+  if (mode === 'page') {
+    return `This is ${parts > 1 ? 'more pages' : 'another page'} of a store receipt whose earlier part was already read.
+Return only the item lines on ${parts > 1 ? 'these pages' : 'this page'}, plus the subtotal, tax and total if they appear here; leave store, location and date null unless printed here.
+${RULES}`;
+  }
+  const what =
+    parts > 1
+      ? `These ${parts} photos are consecutive sections of ONE long store receipt, top to bottom, photographed separately. Neighboring sections overlap a little, so the same line can appear at the bottom of one photo and the top of the next: list each printed line only once, in receipt order.`
+      : isPdf
+        ? 'This is a store receipt or online order as a PDF; read every page.'
+        : 'This is a photo of a store receipt.';
+  return `${what}
+Return the store name, the store's city and state, the purchase date, and the subtotal, receipt-level discount, sales tax and total.
+${RULES}`;
+}
+
+export interface ReadingPart {
+  blob: Blob;
+  mimeType: string;
+}
+
+/** At most this many photos are read together (request size and reliability). */
+export const MAX_SECTIONS = 6;
 
 async function toBase64(blob: Blob): Promise<string> {
   const buf = new Uint8Array(await blob.arrayBuffer());
@@ -77,11 +103,21 @@ async function toBase64(blob: Blob): Promise<string> {
   return btoa(s);
 }
 
-export async function readReceipt(file: Blob, mimeType: string): Promise<ReceiptReading> {
+export async function readReceipt(parts: ReadingPart[], mode: 'receipt' | 'page' = 'receipt'): Promise<ReceiptReading> {
   const status = readerStatus();
   if (status === 'off') return EMPTY_READING;
   if (status === 'mock') {
     await new Promise((r) => setTimeout(r, 600));
+    if (mode === 'page') {
+      // A later page: one line already on the receipt (to show de-duplication) and one new one.
+      return normalizeReading({
+        total: 52.6,
+        items: [
+          { itemNumber: '0457712', description: 'RIBBON WIRED GOLD 2.5IN', quantity: 1, unitPrice: 3.99, lineTotal: 3.99 },
+          { itemNumber: '3390012', description: 'PUMPKIN VELVET ORANGE SM', quantity: 2, unitPrice: 2.99, lineTotal: 5.98 },
+        ],
+      });
+    }
     return normalizeReading({
       store: 'HOBBY LOBBY #312',
       location: 'Okemos, MI',
@@ -117,7 +153,13 @@ export async function readReceipt(file: Blob, mimeType: string): Promise<Receipt
       temperature: 0,
     },
   });
-  const request = [PROMPT, { type: 'inlineData' as const, inlineData: { data: await toBase64(file), mimeType } }];
+  const used = parts.slice(0, MAX_SECTIONS);
+  const request = [
+    promptFor(used.length, mode, used.length === 1 && used[0]!.mimeType === 'application/pdf'),
+    ...(await Promise.all(
+      used.map(async (p) => ({ type: 'inlineData' as const, inlineData: { data: await toBase64(p.blob), mimeType: p.mimeType } })),
+    )),
+  ];
   let result;
   try {
     result = await model.generateContent(request);

@@ -132,3 +132,37 @@ describe('coupons under an item', () => {
     });
   });
 });
+
+describe('a page added later', async () => {
+  const { markDuplicates } = await import('../src/media/receiptReading');
+  const existing = [
+    { itemNumber: '0457712', description: 'Ribbon Wired Gold', lineTotalCents: 399, actualPriceCents: 399, purchaseQty: 1 },
+    { itemNumber: '', description: 'Wreath 24in', lineTotalCents: 2999, actualPriceCents: 2999, purchaseQty: 1 },
+  ];
+  const line = (o: Partial<import('../src/media/receiptReading').ReadLine>) => ({
+    itemNumber: '',
+    description: '',
+    purchaseQty: 1,
+    regularPriceCents: null,
+    actualPriceCents: null,
+    lineDiscountCents: null,
+    lineTotalCents: null,
+    ...o,
+  });
+  it('flags lines already on the receipt by item number, or by description and amount', () => {
+    const r = markDuplicates(
+      [
+        line({ itemNumber: '0457712', description: 'RIBBON GOLD', lineTotalCents: 399 }),
+        line({ description: 'WREATH 24IN', lineTotalCents: 2999 }),
+        line({ description: 'Wreath 24in', lineTotalCents: 1999 }),
+        line({ itemNumber: '3390012', description: 'Pumpkin', lineTotalCents: 598 }),
+      ],
+      existing,
+    );
+    expect(r.map((x) => x.duplicate)).toEqual([true, true, false, false]);
+  });
+  it('one existing line explains only one read line (an item rung up twice stays)', () => {
+    const r = markDuplicates([line({ itemNumber: '0457712' }), line({ itemNumber: '0457712' })], existing);
+    expect(r.map((x) => x.duplicate)).toEqual([true, false]);
+  });
+});

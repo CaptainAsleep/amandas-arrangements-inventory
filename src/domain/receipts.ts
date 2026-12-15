@@ -42,7 +42,9 @@ export interface ReceiptHeader {
 }
 
 /** Printed line total, or qty × price − line discount when those are known. */
-export function lineTotal(l: Pick<ReceiptLine, 'lineTotalCents' | 'actualPriceCents' | 'purchaseQty' | 'lineDiscountCents'>): number | null {
+export function lineTotal(
+  l: Pick<ReceiptLine, 'lineTotalCents' | 'actualPriceCents' | 'purchaseQty' | 'lineDiscountCents'>,
+): number | null {
   if (l.lineTotalCents !== null) return l.lineTotalCents;
   if (l.actualPriceCents === null) return null;
   return l.actualPriceCents * l.purchaseQty - (l.lineDiscountCents ?? 0);
@@ -125,4 +127,34 @@ export function formatMoney(cents: number | null | undefined): string {
   const neg = cents < 0;
   const v = Math.abs(cents);
   return `${neg ? '−' : ''}$${Math.floor(v / 100).toLocaleString()}.${String(v % 100).padStart(2, '0')}`;
+}
+
+/** A pointer for Amanda when lines don't add up to the printed total. */
+export type MismatchHint =
+  { kind: 'doubled'; lines: [ReceiptLine, ReceiptLine] } | { kind: 'missing'; cents: number } | { kind: 'extra'; cents: number };
+
+function sameItem(a: ReceiptLine, b: ReceiptLine): boolean {
+  if (a.itemNumber && b.itemNumber) return a.itemNumber.trim() === b.itemNumber.trim();
+  return a.description.trim().toLowerCase() === b.description.trim().toLowerCase();
+}
+
+/**
+ * differenceCents = printed − lines. Negative: the lines add up to more, and a
+ * line the same as another and worth exactly the gap was probably read twice
+ * (overlapping photo sections). Positive: something is missing.
+ */
+export function mismatchHint(lines: ReceiptLine[], differenceCents: number | null): MismatchHint | null {
+  if (differenceCents === null || differenceCents === 0) return null;
+  if (differenceCents < 0) {
+    const gap = -differenceCents;
+    for (let i = 0; i < lines.length; i++) {
+      for (let j = i + 1; j < lines.length; j++) {
+        const a = lines[i]!;
+        const b = lines[j]!;
+        if (sameItem(a, b) && lineTotal(a) === gap && lineTotal(b) === gap) return { kind: 'doubled', lines: [a, b] };
+      }
+    }
+    return { kind: 'extra', cents: gap };
+  }
+  return { kind: 'missing', cents: differenceCents };
 }

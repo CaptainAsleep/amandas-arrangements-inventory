@@ -126,3 +126,35 @@ export function normalizeItems(v: unknown): ReadLine[] {
 export function readingIsEmpty(r: ReceiptReading): boolean {
   return r.items.length === 0 && Object.entries(r).every(([k, v]) => k === 'items' || v === null);
 }
+
+/** What's already on the receipt, for spotting lines read twice. */
+export interface ExistingLine {
+  itemNumber: string;
+  description: string;
+  lineTotalCents: number | null;
+  actualPriceCents: number | null;
+  purchaseQty: number;
+}
+
+function amount(l: { lineTotalCents: number | null; actualPriceCents: number | null; purchaseQty: number }): number | null {
+  return l.lineTotalCents ?? (l.actualPriceCents === null ? null : l.actualPriceCents * l.purchaseQty);
+}
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/**
+ * Marks read lines that look like ones already on the receipt (same item number,
+ * or same description and amount). They're shown unticked rather than dropped:
+ * a store can print the same item twice when it was rung up twice.
+ */
+export function markDuplicates(read: ReadLine[], existing: ExistingLine[]): { line: ReadLine; duplicate: boolean }[] {
+  const pool = [...existing];
+  return read.map((line) => {
+    const i = pool.findIndex((e) =>
+      line.itemNumber && e.itemNumber
+        ? norm(line.itemNumber) === norm(e.itemNumber)
+        : norm(line.description) === norm(e.description) && amount(line) === amount(e),
+    );
+    if (i >= 0) pool.splice(i, 1); // each existing line can only explain one read line
+    return { line, duplicate: i >= 0 };
+  });
+}

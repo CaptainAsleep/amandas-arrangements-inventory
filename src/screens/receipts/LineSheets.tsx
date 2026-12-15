@@ -625,7 +625,8 @@ function UndoSheet({
       <p style={{ margin: 0 }}>
         Takes the {line.recordedUnits} piece{line.recordedUnits === 1 ? '' : 's'} recorded from{' '}
         <strong>{line.description || 'this line'}</strong>
-        {productName && productName !== line.description ? ` (${productName})` : ''} back out of inventory, so the line can be fixed and placed again or deleted.
+        {productName && productName !== line.description ? ` (${productName})` : ''} back out of inventory, so the line can be fixed and
+        placed again or deleted.
       </p>
       <p className="muted" style={{ margin: 0 }}>
         Pieces placed in totes or staging leave those spots. Pieces matched to stock already cataloged stay put and go back to unknown

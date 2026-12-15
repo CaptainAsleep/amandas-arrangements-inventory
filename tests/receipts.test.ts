@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatMoney, lineState, lineTotal, parseMoney, remainingUnits, summarize, unitCost, type ReceiptLine } from '../src/domain/receipts';
+import { formatMoney, mismatchHint, lineState, lineTotal, parseMoney, remainingUnits, summarize, unitCost, type ReceiptLine } from '../src/domain/receipts';
 
 const line = (o: Partial<ReceiptLine>): ReceiptLine => ({
   id: 'l',
@@ -77,5 +77,19 @@ describe('money', () => {
   it('formats', () => {
     expect(formatMoney(123450)).toBe('$1,234.50');
     expect(formatMoney(null)).toBe('—');
+  });
+});
+
+describe('when lines and the printed total disagree', () => {
+  const a = line({ id: 'a', itemNumber: '111', description: 'Stem', actualPriceCents: 399 });
+  const b = line({ id: 'b', itemNumber: '111', description: 'Stem', actualPriceCents: 399 });
+  const c = line({ id: 'c', description: 'Wreath', actualPriceCents: 2999 });
+  it('points at a line read twice from overlapping sections', () => {
+    expect(mismatchHint([a, b, c], -399)).toEqual({ kind: 'doubled', lines: [a, b] });
+  });
+  it('says how much is missing or extra otherwise', () => {
+    expect(mismatchHint([a, c], 598)).toEqual({ kind: 'missing', cents: 598 });
+    expect(mismatchHint([a, c], -100)).toEqual({ kind: 'extra', cents: 100 });
+    expect(mismatchHint([a, c], 0)).toBeNull();
   });
 });

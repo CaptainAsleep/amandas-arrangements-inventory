@@ -245,7 +245,12 @@ export async function deleteReceipt(db: Firestore, storage: FirebaseStorage | nu
 }
 
 /** Lines read from the receipt photo (R01c), added in one write so a receipt never ends up half-filled. */
-export async function addLines(db: Firestore, receiptId: string, lines: Omit<LineInput, 'class' | 'expectedUnits'>[]): Promise<void> {
+export async function addLines(
+  db: Firestore,
+  receiptId: string,
+  lines: Omit<LineInput, 'class' | 'expectedUnits'>[],
+  startSeq = 1,
+): Promise<void> {
   if (!lines.length) return;
   const batch = writeBatch(db);
   lines.forEach((l, i) => {
@@ -254,7 +259,7 @@ export async function addLines(db: Firestore, receiptId: string, lines: Omit<Lin
       class: 'inventory',
       // One usable piece per unit bought until Amanda says it's a pack (R06).
       expectedUnits: l.purchaseQty,
-      seq: i + 1,
+      seq: startSeq + i,
       recordedUnits: 0,
       productId: null,
       fromReading: true,

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useInventory } from '../../data/InventoryProvider';
 import { addLines, createReceipt } from '../../data/receiptOps';
@@ -6,8 +6,8 @@ import { formatMoney, lineTotal } from '../../domain/receipts';
 import { useAuth } from '../../lib/auth';
 import { StoredImage } from '../../media/StoredImage';
 import { CaptureButton } from '../../media/CaptureButton';
-import type { ProcessedImage } from '../../media/process';
-import { readReceipt, readerStatus } from '../../media/readReceipt';
+import { readingImage, type ProcessedImage } from '../../media/process';
+import { MAX_SECTIONS, readReceipt, readerStatus } from '../../media/readReceipt';
 import { readingIsEmpty, type ReadLine, type ReceiptReading } from '../../media/receiptReading';
 import { useUploads } from '../../media/UploadsProvider';
 import { Sheet } from '../../ui/Sheet';
@@ -125,20 +125,25 @@ export function ReceiptsList() {
   );
 }
 
-type Step = 'capture' | 'reading' | 'review';
+type Step = 'capture' | 'sections' | 'reading' | 'review';
+
+interface Section {
+  img: ProcessedImage;
+  url: string | null;
+}
 
 /**
- * R01c: photo first. The photo is read for store, location, date and totals,
- * Amanda checks what was read, and the receipt is saved with the photo filed
- * under the confirmed store and date. Manual entry always works.
+ * R01c: photo first. A short receipt is one photo; a long one is photographed
+ * top to bottom in overlapping sections, all read together. A PDF is read as
+ * is. Amanda checks what was read, then the receipt is saved with every
+ * section filed as a page under the confirmed store and date.
  */
 function NewReceiptSheet({ onClose }: { onClose: () => void }) {
   const { db } = useInventory();
   const { queue } = useUploads();
   const navigate = useNavigate();
   const [step, setStep] = useState<Step>('capture');
-  const [img, setImg] = useState<ProcessedImage | null>(null);
-  const [thumbUrl, setThumbUrl] = useState<string | null>(null);
+  const [sections, setSections] = useState<Section[]>([]);
   const [read, setRead] = useState<'none' | 'some' | 'failed' | 'off'>('none');
   const [retailer, setRetailer] = useState('');
   const [storeLocation, setStoreLocation] = useState('');
@@ -149,11 +154,13 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const reader = readerStatus();
+  const isPdf = sections.length === 1 && sections[0]!.img.contentType === 'application/pdf';
 
-  /** Back to the photo step: forget the photo and everything read from it. */
-  function back() {
-    setImg(null);
-    setThumbUrl(null);
+  // Free the thumbnails' memory when the sheet closes.
+  const urls = useRef<string[]>([]);
+  useEffect(() => () => urls.current.forEach((u) => URL.revokeObjectURL(u)), []);
+
+  function clearReading() {
     setRead('none');
     setRetailer('');
     setStoreLocation('');
@@ -162,19 +169,26 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
     setItems([]);
     setKeepItems(true);
     setError(null);
-    setStep('capture');
   }
 
-  useEffect(
-    () => () => {
-      if (thumbUrl) URL.revokeObjectURL(thumbUrl);
-    },
-    [thumbUrl],
-  );
+  function addSection(p: ProcessedImage) {
+    const url = p.thumb ? URL.createObjectURL(p.thumb) : null;
+    if (url) urls.current.push(url);
+    const next = [...sections, { img: p, url }];
+    setSections(next);
+    // A PDF is complete on its own: read it straight away.
+    if (p.contentType === 'application/pdf' && next.length === 1) void readAll(next);
+    else setStep('sections');
+  }
 
-  async function captured(p: ProcessedImage) {
-    setImg(p);
-    setThumbUrl(p.thumb ? URL.createObjectURL(p.thumb) : null);
+  function removeSection(i: number) {
+    const next = sections.filter((_, j) => j !== i);
+    setSections(next);
+    if (!next.length) setStep('capture');
+  }
+
+  async function readAll(list: Section[] = sections) {
+    clearReading();
     if (reader === 'off') {
       setRead('off');
       setStep('review');
@@ -182,9 +196,8 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
     }
     setStep('reading');
     try {
-      // Send the original when it's a PDF or a reasonable size; otherwise the 1600px preview.
-      const small = p.original.size <= 7_000_000 || !p.preview;
-      const r = await readReceipt(small ? p.original : p.preview!, small ? p.contentType : 'image/jpeg');
+      const parts = await Promise.all(list.map((x) => readingImage(x.img)));
+      const r = await readReceipt(parts);
       if (readingIsEmpty(r)) setRead('failed');
       else {
         setRead('some');
@@ -214,27 +227,40 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
       setError((e as Error).message || 'Couldn’t save the receipt. Try again.');
       return;
     }
-    if (img && queue)
-      await queue.enqueue(
-        {
-          kind: 'receipt',
-          docId: id,
-          receipt: { date: date || '', retailer: retailer.trim() },
-        },
-        img,
-        'append',
-      );
+    if (queue) {
+      // In order, so the pages keep the receipt's top-to-bottom order.
+      for (const x of sections)
+        await queue.enqueue({ kind: 'receipt', docId: id, receipt: { date: date || '', retailer: retailer.trim() } }, x.img, 'append');
+    }
     navigate(`/receipts/${id}`);
   }
 
+  const n = sections.length;
   const footer =
     step === 'review' ? (
       <>
-        <button className="btn btn--quiet" disabled={busy} onClick={back}>
-          {img ? 'Back: retake' : 'Back'}
+        <button
+          className="btn btn--quiet"
+          disabled={busy}
+          onClick={() => {
+            clearReading();
+            setStep(n ? (isPdf ? 'capture' : 'sections') : 'capture');
+            if (isPdf) setSections([]);
+          }}
+        >
+          Back
         </button>
         <button className="btn" disabled={!retailer.trim() || busy} onClick={() => void create()}>
           {busy ? 'Saving…' : 'Save receipt'}
+        </button>
+      </>
+    ) : step === 'sections' ? (
+      <>
+        <button className="btn btn--quiet" onClick={onClose}>
+          Cancel
+        </button>
+        <button className="btn" onClick={() => void readAll()}>
+          {reader === 'off' ? 'Next' : n > 1 ? `Read ${n} sections` : 'Read receipt'}
         </button>
       </>
     ) : (
@@ -243,6 +269,22 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
       </button>
     );
 
+  const strip = (removable: boolean) => (
+    <ol className="section-strip" aria-label="Receipt sections">
+      {sections.map((x, i) => (
+        <li key={i}>
+          {x.url ? <img src={x.url} alt={`Section ${i + 1}`} /> : <span className="section-strip__file">PDF</span>}
+          {n > 1 && <span className="section-strip__n">{i + 1}</span>}
+          {removable && (
+            <button type="button" className="section-strip__remove" aria-label={`Remove section ${i + 1}`} onClick={() => removeSection(i)}>
+              ×
+            </button>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+
   return (
     <Sheet title="New receipt" open onClose={onClose} footer={footer}>
       {step === 'capture' && (
@@ -250,14 +292,14 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
           <p className="muted" style={{ margin: 0 }}>
             {reader === 'off'
               ? 'Start with a photo or PDF of the receipt.'
-              : 'Start with a photo or PDF. The store, location and date are read from it for you to check.'}
+              : 'Start with a photo or PDF. The store, date and each line are read from it for you to check.'}
           </p>
-          <CaptureButton label="Photograph receipt" allowPdf onCaptured={(p) => captured(p)} />
+          <CaptureButton label="Photograph receipt" allowPdf onCaptured={(p) => addSection(p)} />
           <button
             className="btn btn--quiet btn--small"
             style={{ alignSelf: 'flex-start' }}
             onClick={() => {
-              setRead('none');
+              clearReading();
               setStep('review');
             }}
           >
@@ -266,32 +308,42 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
         </>
       )}
 
-      {step === 'reading' && (
-        <div className="reading" role="status" aria-live="polite">
-          {thumbUrl ? (
-            <img src={thumbUrl} alt="" className="reading__thumb" />
+      {step === 'sections' && (
+        <>
+          {strip(true)}
+          <p className="muted" style={{ margin: 0 }}>
+            {n === 1
+              ? 'Long receipt? Photograph the next part too, overlapping the last photo a little. Go top to bottom.'
+              : `${n} sections, top to bottom. Add more if any part is missing, overlapping each a little.`}
+          </p>
+          {n < MAX_SECTIONS ? (
+            <CaptureButton label="Add another section" onCaptured={(p) => addSection(p)} />
           ) : (
-            <span className="reading__thumb reading__thumb--file">PDF</span>
+            <p className="muted" style={{ margin: 0 }}>
+              That’s the most read at once. Add any remaining part as a page after saving.
+            </p>
           )}
-          <span>Reading the receipt…</span>
+        </>
+      )}
+
+      {step === 'reading' && (
+        <div role="status" aria-live="polite">
+          {strip(false)}
+          <p className="reading-status">{n > 1 ? `Reading ${n} sections… this can take up to half a minute.` : 'Reading the receipt…'}</p>
         </div>
       )}
 
       {step === 'review' && (
         <>
-          {img && (
-            <div className="reading">
-              {thumbUrl ? (
-                <img src={thumbUrl} alt="Receipt photo" className="reading__thumb" />
-              ) : (
-                <span className="reading__thumb reading__thumb--file">PDF</span>
-              )}
-              <span className="muted">
+          {n > 0 && (
+            <>
+              {strip(false)}
+              <p className="muted" style={{ margin: 0 }}>
                 {read === 'some' && 'Read from the receipt. Check each field before saving.'}
                 {read === 'failed' && 'Couldn’t read this one. Fill in the store and date.'}
-                {read === 'off' && 'Photo ready. Fill in the store and date.'}
-              </span>
-            </div>
+                {read === 'off' && `${n > 1 ? 'Photos' : 'Photo'} ready. Fill in the store and date.`}
+              </p>
+            </>
           )}
           <Field label="Store">
             <input

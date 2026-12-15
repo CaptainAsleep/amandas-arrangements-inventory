@@ -4,6 +4,19 @@ export const PREVIEW_MAX = 1600;
 export const THUMB_MAX = 400;
 export const PREVIEW_QUALITY = 0.85;
 export const THUMB_QUALITY = 0.8;
+/** Receipt reading: enough pixels for small print on a long receipt, small enough to send several sections. */
+export const READING_MAX = 4096;
+export const READING_MAX_PIXELS = 12_600_000; // a 12 MP phone photo (12.19 MP) goes as is
+export const READING_QUALITY = 0.88;
+
+/** Size of the image sent for reading: long edge ≤ 4096 and ≤ 12 MP, never enlarging. */
+export function readingSize(w: number, h: number): { width: number; height: number } {
+  const edge = fitWithin(w, h, READING_MAX);
+  const px = edge.width * edge.height;
+  if (px <= READING_MAX_PIXELS) return edge;
+  const k = Math.sqrt(READING_MAX_PIXELS / px);
+  return { width: Math.max(1, Math.floor(edge.width * k)), height: Math.max(1, Math.floor(edge.height * k)) };
+}
 
 /** Scale (w, h) to fit inside max×max, never enlarging. */
 export function fitWithin(w: number, h: number, max: number): { width: number; height: number } {

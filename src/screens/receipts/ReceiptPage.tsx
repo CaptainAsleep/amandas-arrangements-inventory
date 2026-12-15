@@ -13,7 +13,16 @@ import {
 import { UndoBlocked } from '../../domain/stock';
 import { locationName } from '../../data/model';
 import { STATUS_LABELS } from '../../domain/types';
-import { formatMoney, lineState, lineTotal, parseMoney, remainingUnits, summarize, type ReceiptLine } from '../../domain/receipts';
+import {
+  formatMoney,
+  lineState,
+  lineTotal,
+  mismatchHint,
+  parseMoney,
+  remainingUnits,
+  summarize,
+  type ReceiptLine,
+} from '../../domain/receipts';
 import { getFirebase } from '../../lib/firebase';
 import { useActor, useAuth } from '../../lib/auth';
 import { AddPhotoTile } from '../../media/AddPhotoTile';
@@ -26,6 +35,9 @@ import type { StoredPhoto } from '../../media/queue';
 import { Sheet } from '../../ui/Sheet';
 import { Empty, Field } from '../../ui/controls';
 import { LineEditSheet, LineSheet } from './LineSheets';
+import { ReadPageSheet } from './ReadPageSheet';
+import { readerStatus } from '../../media/readReceipt';
+import type { ProcessedImage } from '../../media/process';
 import { useReceipt } from './useReceipt';
 
 export function ReceiptPage() {
@@ -53,7 +65,12 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
   const [pending, setPending] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [viewing, setViewing] = useState<string | null>(null);
+  /** Pages added in this visit, offered for reading (the rest of a long receipt). */
+  const [added, setAdded] = useState<ProcessedImage[]>([]);
+  const [readingPages, setReadingPages] = useState(false);
+  const canRead = readerStatus() !== 'off';
   const s = summarize(r, lines);
+  const hint = mismatchHint(lines, s.differenceCents);
 
   useEffect(() => {
     if (db && canEdit) void syncReceiptSummary(db, r, lines);
@@ -102,15 +119,27 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
             label={r.files?.length || pending ? 'Add page' : 'Photograph receipt'}
             allowPdf
             className={r.files?.length || pending ? '' : 'file-add--wide'}
-            onCaptured={(img) =>
-              queue
-                .enqueue({ kind: 'receipt', docId: r.id, receipt: { date: r.date ?? '', retailer: r.retailer } }, img, 'append')
-                .then(() => undefined)
-            }
+            onCaptured={async (img) => {
+              await queue.enqueue({ kind: 'receipt', docId: r.id, receipt: { date: r.date ?? '', retailer: r.retailer } }, img, 'append');
+              setAdded((a) => [...a, img]);
+            }}
           />
         )}
         {!r.files?.length && !pending && !canEdit && <p className="muted">No photo of this receipt.</p>}
       </div>
+      {canEdit && canRead && added.length > 0 && (
+        <div className="notice page-read-offer">
+          <span>{added.length === 1 ? 'Page added.' : `${added.length} pages added.`} Read its lines into the checklist?</span>
+          <span className="page-read-offer__actions">
+            <button className="btn btn--small btn--quiet" onClick={() => setAdded([])}>
+              Not now
+            </button>
+            <button className="btn btn--small" onClick={() => setReadingPages(true)}>
+              Read {added.length === 1 ? 'page' : 'pages'}
+            </button>
+          </span>
+        </div>
+      )}
 
       <div className="section" style={{ marginTop: '1rem' }}>
         <h2>
@@ -200,9 +229,33 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
             </p>
           )}
           {s.differenceCents !== null && s.differenceCents !== 0 && (
-            <p className="notice notice--warn">
-              Lines differ from the printed total by {formatMoney(Math.abs(s.differenceCents))}. A line may be missing or mistyped.
-            </p>
+            <div className="notice notice--warn">
+              <p style={{ margin: 0 }}>
+                {hint?.kind === 'doubled' ? (
+                  <>
+                    Lines come to {formatMoney(-s.differenceCents)} more than the printed total.{' '}
+                    <strong>{hint.lines[0].description || 'A line'}</strong> appears twice at exactly that amount, probably from overlapping
+                    photos. If it was only bought once, delete one of them.
+                  </>
+                ) : hint?.kind === 'extra' ? (
+                  <>Lines come to {formatMoney(hint.cents)} more than the printed total. A line may be doubled or mistyped.</>
+                ) : (
+                  <>
+                    Lines come to {formatMoney(s.differenceCents)} less than the printed total. A line may be missing
+                    {(r.files?.length ?? 0) > 0 ? ': check the end of the receipt, or add a photo of any part that wasn’t captured' : ''}.
+                  </>
+                )}
+              </p>
+              {hint?.kind === 'doubled' && canEdit && (
+                <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
+                  {hint.lines.map((l, i) => (
+                    <button key={l.id} className="btn btn--small btn--quiet" onClick={() => setOpenLine(l.id)}>
+                      Open {i === 0 ? 'first' : 'second'}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
           {s.differenceCents === 0 && <p className="muted">✓ Lines match the printed total.</p>}
           {s.unallocated && <p className="muted">Tax and receipt discounts are kept as printed, not yet spread across items.</p>}
@@ -222,6 +275,18 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
         </div>
       )}
 
+      {readingPages && (
+        <ReadPageSheet
+          r={r}
+          lines={lines}
+          pages={added}
+          onClose={() => setReadingPages(false)}
+          onDone={() => {
+            setReadingPages(false);
+            setAdded([]);
+          }}
+        />
+      )}
       {viewing && (
         <ReceiptViewer
           files={r.files ?? []}

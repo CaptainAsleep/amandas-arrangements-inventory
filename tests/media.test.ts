@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { backoffMs, idbQueueStore, UploadQueue, type QueueStore, type UploadBackend } from '../src/media/queue';
-import { fitWithin, photoFolder } from '../src/media/sizing';
+import { fitWithin, photoFolder, readingSize } from '../src/media/sizing';
 import type { ProcessedImage } from '../src/media/process';
 
 const img = (type = 'image/jpeg'): ProcessedImage => ({
@@ -164,5 +164,15 @@ describe('upload queue', () => {
     const items = await reopened.all();
     expect(items.map((i) => i.id)).toContain(id);
     expect(items.find((i) => i.id === id)?.original).toBeInstanceOf(Blob);
+  });
+});
+
+describe('reading size for receipts', () => {
+  it('keeps a phone photo of a long receipt sharp: long edge 4096, about 12 MP at most', () => {
+    expect(readingSize(3024, 4032)).toEqual({ width: 3024, height: 4032 }); // 12 MP iPhone photo: as is
+    const big = readingSize(6048, 8064); // 48 MP
+    expect(Math.max(big.width, big.height)).toBeLessThanOrEqual(4096);
+    expect(big.width * big.height).toBeLessThanOrEqual(12_600_000);
+    expect(readingSize(1000, 6000)).toEqual({ width: 683, height: 4096 }); // panorama of a very long receipt
   });
 });
