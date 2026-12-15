@@ -1979,3 +1979,8 @@ input[type='date']::-webkit-calendar-picker-indicator {
   display: flex;
   gap: 0.5rem;
 }
+.read-why {
+  display: block;
+  margin-top: 0.25rem;
+  font-size: 0.8rem;
+}

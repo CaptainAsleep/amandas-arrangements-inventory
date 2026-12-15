@@ -192,3 +192,19 @@ export async function withRetries<T>(
     }
   }
 }
+
+/**
+ * A short, plain reason for a failed reading, shown under "Couldn't read this
+ * one" so a problem can be told apart from a hard-to-read photo.
+ */
+export function readingFailureReason(e: unknown): string {
+  const m = String((e as Error)?.message ?? e);
+  if (/AppCheck|attestation/i.test(m)) return 'Security check refused (App Check).';
+  if (/eligible paid billing/i.test(m)) return 'Google refused: billing not yet accepted for AI.';
+  if (/\[429/.test(m)) return 'Google is busy (rate limit). Try again in a minute.';
+  if (/\[404/.test(m)) return 'Reading model not found.';
+  if (/\[403/.test(m)) return 'Google refused the request (403).';
+  if (/Failed to fetch|network|offline/i.test(m)) return 'No connection.';
+  if (/JSON/i.test(m)) return 'The reading came back garbled.';
+  return m.replace(/^FirebaseError:\s*/, '').slice(0, 120);
+}

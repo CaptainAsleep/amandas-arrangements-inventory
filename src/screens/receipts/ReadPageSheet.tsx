@@ -3,7 +3,7 @@ import { useInventory } from '../../data/InventoryProvider';
 import { addLines, updateReceipt, type ReceiptDoc } from '../../data/receiptOps';
 import { formatMoney, lineTotal, type ReceiptLine } from '../../domain/receipts';
 import { readingImage, type ProcessedImage } from '../../media/process';
-import { readReceipt } from '../../media/readReceipt';
+import { readReceipt, readingFailureReason } from '../../media/readReceipt';
 import { markDuplicates, readingIsEmpty, type ReadLine, type ReceiptReading } from '../../media/receiptReading';
 import { Sheet } from '../../ui/Sheet';
 
@@ -30,6 +30,7 @@ export function ReadPageSheet({
   const [found, setFound] = useState<{ line: ReadLine; duplicate: boolean; keep: boolean }[]>([]);
   const [header, setHeader] = useState<Partial<ReceiptReading>>({});
   const [busy, setBusy] = useState(false);
+  const [why, setWhy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Read once, against the receipt as it was when the sheet opened: live updates must not trigger a second (paid) reading.
@@ -54,7 +55,10 @@ export function ReadPageSheet({
         setState('review');
       } catch (e) {
         console.warn('Page reading failed', e);
-        if (live) setState('failed');
+        if (live) {
+          setWhy(readingFailureReason(e));
+          setState('failed');
+        }
       }
     })();
     return () => {
@@ -110,7 +114,9 @@ export function ReadPageSheet({
         </p>
       )}
       {state === 'failed' && (
-        <p style={{ margin: 0 }}>Couldn’t read any lines from {pages.length > 1 ? 'these pages' : 'this page'}. Add them with Add line.</p>
+        <p style={{ margin: 0 }}>Couldn’t read any lines from {pages.length > 1 ? 'these pages' : 'this page'}. Add them with Add line.
+          {why && <span className="read-why">Reason: {why}</span>}
+        </p>
       )}
       {state === 'review' && (
         <>

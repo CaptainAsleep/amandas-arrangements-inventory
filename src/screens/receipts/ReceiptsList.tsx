@@ -7,7 +7,7 @@ import { useAuth } from '../../lib/auth';
 import { StoredImage } from '../../media/StoredImage';
 import { CaptureButton } from '../../media/CaptureButton';
 import { readingImage, type ProcessedImage } from '../../media/process';
-import { MAX_SECTIONS, readReceipt, readerStatus } from '../../media/readReceipt';
+import { MAX_SECTIONS, readReceipt, readerStatus, readingFailureReason } from '../../media/readReceipt';
 import { readingIsEmpty, type ReadLine, type ReceiptReading } from '../../media/receiptReading';
 import { useUploads } from '../../media/UploadsProvider';
 import { Sheet } from '../../ui/Sheet';
@@ -150,6 +150,7 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
   const [date, setDate] = useState(today());
   const [totals, setTotals] = useState<Pick<ReceiptReading, 'subtotalCents' | 'discountCents' | 'taxCents' | 'totalCents'> | null>(null);
   const [items, setItems] = useState<ReadLine[]>([]);
+  const [why, setWhy] = useState<string | null>(null);
   const [keepItems, setKeepItems] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -161,6 +162,7 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
   useEffect(() => () => urls.current.forEach((u) => URL.revokeObjectURL(u)), []);
 
   function clearReading() {
+    setWhy(null);
     setRead('none');
     setRetailer('');
     setStoreLocation('');
@@ -198,8 +200,10 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
     try {
       const parts = await Promise.all(list.map((x) => readingImage(x.img)));
       const r = await readReceipt(parts);
-      if (readingIsEmpty(r)) setRead('failed');
-      else {
+      if (readingIsEmpty(r)) {
+        setRead('failed');
+        setWhy('Nothing readable came back from the photo.');
+      } else {
         setRead('some');
         if (r.retailer) setRetailer(r.retailer);
         if (r.storeLocation) setStoreLocation(r.storeLocation);
@@ -210,6 +214,7 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
     } catch (e) {
       console.warn('Receipt reading failed', e);
       setRead('failed');
+      setWhy(readingFailureReason(e));
     }
     setStep('review');
   }
@@ -341,6 +346,7 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
               <p className="muted" style={{ margin: 0 }}>
                 {read === 'some' && 'Read from the receipt. Check each field before saving.'}
                 {read === 'failed' && 'Couldn’t read this one. Fill in the store and date.'}
+                {read === 'failed' && why && <span className="read-why">Reason: {why}</span>}
                 {read === 'off' && `${n > 1 ? 'Photos' : 'Photo'} ready. Fill in the store and date.`}
               </p>
             </>
