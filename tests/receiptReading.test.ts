@@ -172,14 +172,79 @@ describe('retrying refused readings', async () => {
   const refused = new Error('AI: Error fetching from https://x:generateContent: [403 ] Access requires an eligible paid billing account');
   it('retries Google’s intermittent refusals and succeeds when one gets through', async () => {
     let n = 0;
-    const r = await withRetries(async () => (++n < 4 ? Promise.reject(refused) : 'ok'), [1, 1, 1, 1], async () => undefined);
+    const r = await withRetries(
+      async () => (++n < 4 ? Promise.reject(refused) : 'ok'),
+      [1, 1, 1, 1],
+      async () => undefined,
+    );
     expect([r, n]).toEqual(['ok', 4]);
   });
   it('gives up after the last retry, and never retries a bad request', async () => {
     let n = 0;
-    await expect(withRetries(async () => (n++, Promise.reject(refused)), [1, 1], async () => undefined)).rejects.toBe(refused);
+    await expect(
+      withRetries(
+        async () => (n++, Promise.reject(refused)),
+        [1, 1],
+        async () => undefined,
+      ),
+    ).rejects.toBe(refused);
     expect(n).toBe(3);
     expect(isRetryable(new Error('AI: ... [400 ] Invalid argument'))).toBe(false);
     expect(isRetryable(new Error('AI: ... [429 ] Resource exhausted'))).toBe(true);
+  });
+});
+
+describe('Hobby Lobby sale lines (real receipt, Dec 1 2026)', () => {
+  // What the reader returned for "104000000 Christmas / Christmas 50% ($19.99 - $10.00)  9.99"
+  // and "104000000 Christmas / Christmas 50% ($5.99 - $3.00) / 4 @ 2.99 each  11.96".
+  it('does not take an already-applied sale off a second time', () => {
+    const r = normalizeReading(
+      {
+        items: [
+          {
+            itemNumber: '104000000',
+            description: 'Christmas',
+            quantity: 1,
+            unitPrice: 9.99,
+            regularPrice: 19.99,
+            discount: 10,
+            lineTotal: 9.99,
+          },
+          {
+            itemNumber: '104000000',
+            description: 'Christmas',
+            quantity: 4,
+            unitPrice: 2.99,
+            regularPrice: 5.99,
+            discount: 3,
+            lineTotal: 11.96,
+          },
+          {
+            itemNumber: '104000000',
+            description: 'Christmas',
+            quantity: 4,
+            unitPrice: 2.99,
+            regularPrice: 5.99,
+            discount: 12,
+            lineTotal: 11.96,
+          },
+          { itemNumber: '106500000', description: 'Floral', quantity: 1, unitPrice: 7.99, lineTotal: 7.99 },
+        ],
+      },
+      today,
+    );
+    expect(r.items.map((l) => [l.actualPriceCents, l.regularPriceCents, l.lineDiscountCents, l.lineTotalCents])).toEqual([
+      [999, 1999, null, 999],
+      [299, 599, null, 1196],
+      [299, 599, null, 1196],
+      [799, null, null, 799],
+    ]);
+  });
+  it('never makes a line negative, whatever comes back', () => {
+    const r = normalizeReading(
+      { items: [{ description: 'Christmas', quantity: 1, unitPrice: 9.99, discount: 10, lineTotal: 9.99 }] },
+      today,
+    );
+    expect(r.items[0]).toMatchObject({ lineDiscountCents: null, lineTotalCents: 999 });
   });
 });

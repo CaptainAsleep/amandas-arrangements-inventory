@@ -105,11 +105,20 @@ export function normalizeItems(v: unknown): ReadLine[] {
     const total = toCents(it.lineTotal);
     // A printed total with no unit price: work the unit price out when it divides evenly.
     if (actual === null && total !== null && total % purchaseQty === 0) actual = total / purchaseQty;
-    const discount = toCents(it.discount) || null;
-    // A coupon printed under the item, with the line amount printed before it: let the app take the coupon off.
-    const lineTotalCents = discount && total !== null && actual !== null && total === actual * purchaseQty ? null : total;
     let regular = toCents(it.regularPrice);
     if (regular !== null && actual !== null && regular <= actual) regular = null; // only kept when it was a sale
+    let discount = toCents(it.discount) || null;
+    // A sale shown as "regular − discount" (Hobby Lobby: "50% ($19.99 − $10.00)  9.99"): the price charged
+    // already has the discount taken off. Keep the regular price as history; don't subtract the discount again.
+    if (discount && regular !== null && actual !== null) {
+      const perUnit = Math.abs(regular - discount - actual) <= 1;
+      const perLine = Math.abs(regular * purchaseQty - discount - actual * purchaseQty) <= purchaseQty;
+      if (perUnit || perLine) discount = null;
+    }
+    // Never let a discount make a line negative or bigger than what was paid: it can't be a real deduction.
+    if (discount && actual !== null && discount >= actual * purchaseQty) discount = null;
+    // A coupon printed under the item, with the line amount printed before it: let the app take the coupon off.
+    const lineTotalCents = discount && total !== null && actual !== null && total === actual * purchaseQty ? null : total;
     out.push({
       itemNumber: text(it.itemNumber, 40) ?? '',
       description: tidyName(description) ?? description,

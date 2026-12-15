@@ -67,7 +67,11 @@ const schema = Schema.object({
 
 const RULES = `Read only what is printed.
 List every purchased item line with its item number, description, quantity, unit price, any sale/regular price, any discount on that line, and the line amount.
-A discount or coupon printed under an item belongs to that item.
+Lines printed under an item (a sale or discount note, or a quantity line like "4 @ 2.99 each") belong to that item; they are not separate items.
+"4 @ 2.99 each" means quantity 4 and unit price 2.99; the line amount is the total for all 4.
+A sale shown as a regular price minus a discount, like "Christmas 50% ($19.99 - $10.00)", is already taken off the price charged: put the regular per-unit price (19.99) in regularPrice, the per-unit price actually charged in unitPrice, and leave discount null.
+Use discount only for an amount subtracted after the line amount, such as a coupon line with a minus amount printed under the item.
+If a receipt prints only a department code and department name for an item, use those as the item number and description.
 Use null for anything you can't read clearly rather than guessing. Dates must be YYYY-MM-DD.`;
 
 /** Instructions for one reading; exported for tests. */

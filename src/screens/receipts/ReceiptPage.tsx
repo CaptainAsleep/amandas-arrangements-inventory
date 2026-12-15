@@ -175,7 +175,8 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
                     <span className="row__title">{l.description || 'Line'}</span>
                     <span className="card__meta">
                       {l.itemNumber ? `#${l.itemNumber} · ` : ''}
-                      {l.purchaseQty} × {formatMoney(l.actualPriceCents)} = {formatMoney(lineTotal(l))}
+                      {l.purchaseQty} × {formatMoney(l.actualPriceCents)}
+                      {l.regularPriceCents ? ` (reg. ${formatMoney(l.regularPriceCents)})` : ''} = {formatMoney(lineTotal(l))}
                       {l.class === 'inventory' && l.expectedUnits !== l.purchaseQty ? ` · ${l.expectedUnits} pieces` : ''}
                       {product ? ` · ${product.name}` : ''}
                     </span>
