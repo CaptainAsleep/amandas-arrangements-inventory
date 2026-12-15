@@ -6,12 +6,16 @@ import {
   deleteReceipt,
   deleteReceiptFile,
   syncReceiptSummary,
+  undoLine,
   updateReceipt,
   type ReceiptDoc,
 } from '../../data/receiptOps';
+import { UndoBlocked } from '../../domain/stock';
+import { locationName } from '../../data/model';
+import { STATUS_LABELS } from '../../domain/types';
 import { formatMoney, lineState, lineTotal, parseMoney, remainingUnits, summarize, type ReceiptLine } from '../../domain/receipts';
 import { getFirebase } from '../../lib/firebase';
-import { useAuth } from '../../lib/auth';
+import { useActor, useAuth } from '../../lib/auth';
 import { AddPhotoTile } from '../../media/AddPhotoTile';
 import { PageHeader } from '../../ui/PageHeader';
 import { formatDate, plural } from '../../lib/format';
@@ -237,7 +241,16 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
           }}
         />
       )}
-      {editing && <ReceiptEditSheet r={r} onClose={() => setEditing(false)} />}
+      {editing && (
+        <ReceiptEditSheet
+          r={r}
+          onClose={() => setEditing(false)}
+          onDelete={() => {
+            setEditing(false);
+            setDeleting(true);
+          }}
+        />
+      )}
       {adding && <LineEditSheet receiptId={r.id} seq={(lines.at(-1)?.seq ?? 0) + 1} onClose={() => setAdding(false)} />}
       {selected && <LineSheet receipt={r} line={selected} onClose={() => setOpenLine(null)} />}
     </section>
@@ -253,7 +266,7 @@ function ReceiptFile({ f, onOpen }: { f: StoredPhoto; onOpen: () => void }) {
   );
 }
 
-function ReceiptEditSheet({ r, onClose }: { r: ReceiptDoc; onClose: () => void }) {
+function ReceiptEditSheet({ r, onClose, onDelete }: { r: ReceiptDoc; onClose: () => void; onDelete: () => void }) {
   const { db } = useInventory();
   const cents = (v: number | null) => (v === null ? '' : (v / 100).toFixed(2));
   const [f, setF] = useState({
@@ -332,6 +345,11 @@ function ReceiptEditSheet({ r, onClose }: { r: ReceiptDoc; onClose: () => void }
         <textarea value={f.notes} onChange={set('notes')} />
       </Field>
       {error && <p className="form-error">{error}</p>}
+      <div className="danger-zone">
+        <button className="btn btn--quiet btn--small btn--danger-text" onClick={onDelete}>
+          Delete this receipt…
+        </button>
+      </div>
     </Sheet>
   );
 }
@@ -347,7 +365,8 @@ function DeleteReceiptSheet({
   onClose: () => void;
   onOpenLine: (id: string) => void;
 }) {
-  const { db } = useInventory();
+  const { db, locationById } = useInventory();
+  const actor = useActor();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -366,32 +385,80 @@ function DeleteReceiptSheet({
     }
   }
 
+  async function undoAllAndDelete() {
+    if (!db || !actor) return;
+    setBusy(true);
+    setError(null);
+    let current: ReceiptLine | undefined;
+    try {
+      for (const l of blockers) {
+        current = l;
+        await undoLine(db, actor, r.id, l);
+      }
+      current = undefined;
+      // Undone lines now carry 0 recorded pieces; delete re-checks the database before removing anything.
+      await deleteReceipt(
+        db,
+        getFirebase()?.storage ?? null,
+        r,
+        lines.map((l) => ({ ...l, recordedUnits: 0 })),
+      );
+      navigate('/receipts', { replace: true });
+    } catch (e) {
+      setBusy(false);
+      if (e instanceof UndoBlocked && e.locationId) {
+        const loc = locationById.get(e.locationId);
+        const where = loc ? locationName(loc) : 'where they were placed';
+        const status = e.status && e.status !== 'available' ? ` as ${STATUS_LABELS[e.status].toLowerCase()}` : '';
+        setError(
+          `${current?.description || 'A line'}: ${e.need} were placed in ${where}${status}, but only ${e.have} are there now. Move them back, or open the line to undo what you can. Nothing else was deleted.`,
+        );
+      } else setError((e as Error).message);
+    }
+  }
+
   if (blockers.length) {
+    const pieces = blockers.reduce((n, l) => n + l.recordedUnits, 0);
     return (
       <Sheet
-        title="Can’t delete yet"
+        title="Delete this receipt?"
         open
         onClose={onClose}
         footer={
-          <button className="btn" onClick={onClose}>
-            OK
-          </button>
+          <>
+            <button className="btn btn--quiet" disabled={busy} onClick={onClose}>
+              Keep it
+            </button>
+            <button className="btn btn--danger" disabled={busy || !actor} onClick={() => void undoAllAndDelete()}>
+              {busy ? 'Working…' : 'Undo pieces and delete'}
+            </button>
+          </>
         }
       >
         <p style={{ margin: 0 }}>
-          Pieces from {blockers.length === 1 ? 'this line are' : 'these lines are'} in inventory. Open each one and choose{' '}
-          <strong>Undo placed pieces</strong>, then delete the receipt.
+          {plural(pieces, 'piece')} from this receipt {pieces === 1 ? 'is' : 'are'} in inventory. Deleting takes{' '}
+          {pieces === 1 ? 'it' : 'them'} back out first, the same as <strong>Undo placed pieces</strong> on each line, then deletes the
+          receipt, its {plural(lines.length, 'line')}
+          {photos ? ` and ${plural(photos, 'photo')}` : ''}. This can’t be undone.
         </p>
         <ul className="plain-list">
           {blockers.map((l) => (
             <li key={l.id}>
-              <button className="link-button" onClick={() => onOpenLine(l.id)}>
+              <button className="link-button" disabled={busy} onClick={() => onOpenLine(l.id)}>
                 {l.description || 'Line'}
               </button>{' '}
               <span className="muted">· {plural(l.recordedUnits, 'piece')}</span>
             </li>
           ))}
         </ul>
+        <p className="muted" style={{ margin: 0 }}>
+          The items stay in your catalog. If any pieces have moved since they were placed, nothing is deleted and you’ll be told where.
+        </p>
+        {error && (
+          <p role="alert" className="form-error">
+            {error}
+          </p>
+        )}
       </Sheet>
     );
   }
