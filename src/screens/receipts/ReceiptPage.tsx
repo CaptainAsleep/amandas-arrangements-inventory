@@ -1,8 +1,14 @@
 import { Fragment, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { getDownloadURL, ref } from 'firebase/storage';
 import { useInventory } from '../../data/InventoryProvider';
-import { deleteBlockers, deleteReceipt, syncReceiptSummary, updateReceipt, type ReceiptDoc } from '../../data/receiptOps';
+import {
+  deleteBlockers,
+  deleteReceipt,
+  deleteReceiptFile,
+  syncReceiptSummary,
+  updateReceipt,
+  type ReceiptDoc,
+} from '../../data/receiptOps';
 import { formatMoney, lineState, lineTotal, parseMoney, remainingUnits, summarize, type ReceiptLine } from '../../domain/receipts';
 import { getFirebase } from '../../lib/firebase';
 import { useAuth } from '../../lib/auth';
@@ -10,6 +16,7 @@ import { AddPhotoTile } from '../../media/AddPhotoTile';
 import { PageHeader } from '../../ui/PageHeader';
 import { formatDate, plural } from '../../lib/format';
 import { StoredImage } from '../../media/StoredImage';
+import { ReceiptViewer } from '../../media/ReceiptViewer';
 import { useUploads } from '../../media/UploadsProvider';
 import type { StoredPhoto } from '../../media/queue';
 import { Sheet } from '../../ui/Sheet';
@@ -41,6 +48,7 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
   const [onlyOpen, setOnlyOpen] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [viewing, setViewing] = useState<string | null>(null);
   const s = summarize(r, lines);
 
   useEffect(() => {
@@ -83,7 +91,7 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
       <div className="file-strip" aria-label="Receipt pages">
         {pending && <img className="receipt-file" src={pending} alt="Receipt uploading" />}
         {(r.files ?? []).map((f) => (
-          <ReceiptFile key={f.id} f={f} />
+          <ReceiptFile key={f.id} f={f} onOpen={() => setViewing(f.id)} />
         ))}
         {canEdit && queue && (
           <AddPhotoTile
@@ -210,6 +218,14 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
         </div>
       )}
 
+      {viewing && (
+        <ReceiptViewer
+          files={r.files ?? []}
+          startId={viewing}
+          onClose={() => setViewing(null)}
+          onDelete={canEdit && db ? (f) => deleteReceiptFile(db, getFirebase()?.storage ?? null, r, f.id) : undefined}
+        />
+      )}
       {deleting && (
         <DeleteReceiptSheet
           r={r}
@@ -228,17 +244,12 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
   );
 }
 
-function ReceiptFile({ f }: { f: StoredPhoto }) {
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    const fb = getFirebase();
-    if (fb) void getDownloadURL(ref(fb.storage, f.original)).then(setUrl, () => undefined);
-  }, [f.original]);
+function ReceiptFile({ f, onOpen }: { f: StoredPhoto; onOpen: () => void }) {
   const isPdf = f.contentType === 'application/pdf';
   return (
-    <a className="receipt-file" href={url ?? undefined} target="_blank" rel="noreferrer" title="Open the original">
-      {isPdf ? <span className="img-placeholder">PDF · open</span> : <StoredImage path={f.thumb ?? f.preview} alt="Receipt page" />}
-    </a>
+    <button type="button" className="receipt-file" onClick={onOpen} aria-label={isPdf ? 'View receipt PDF' : 'View receipt photo'}>
+      {isPdf ? <span className="img-placeholder">PDF</span> : <StoredImage path={f.thumb ?? f.preview} alt="" />}
+    </button>
   );
 }
 

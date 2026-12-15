@@ -263,3 +263,17 @@ export async function addLines(db: Firestore, receiptId: string, lines: Omit<Lin
   });
   await batch.commit();
 }
+
+/**
+ * Removes one photo or PDF page from a receipt. The record changes first, so
+ * the receipt never points at a missing file; the stored files go after.
+ */
+export async function deleteReceiptFile(db: Firestore, storage: FirebaseStorage | null, r: ReceiptDoc, fileId: string): Promise<void> {
+  const f = (r.files ?? []).find((x) => x.id === fileId);
+  if (!f) return;
+  await updateReceipt(db, r.id, { files: (r.files ?? []).filter((x) => x.id !== fileId) });
+  if (storage) {
+    const paths = [f.original, f.preview, f.thumb].filter((x): x is string => Boolean(x));
+    await Promise.allSettled(paths.map((p) => deleteObject(storageRef(storage, p))));
+  }
+}

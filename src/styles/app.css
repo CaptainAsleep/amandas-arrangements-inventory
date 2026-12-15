@@ -1768,3 +1768,113 @@ input[type='date']::-webkit-calendar-picker-indicator {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ---------- Receipt photo viewer ---------- */
+.viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: #14110e;
+  color: #f6f1e7;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.viewer__bar,
+.viewer__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.6rem 0.75rem;
+  flex-wrap: wrap;
+}
+.viewer__count {
+  font-size: 0.9rem;
+  opacity: 0.85;
+}
+.viewer__actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+.viewer__btn {
+  appearance: none;
+  background: rgba(255, 255, 255, 0.1);
+  color: inherit;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  padding: 0.5rem 0.95rem;
+  font: inherit;
+  font-size: 0.95rem;
+  text-decoration: none;
+  cursor: pointer;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+.viewer__btn:disabled {
+  opacity: 0.5;
+}
+.viewer__btn--danger {
+  color: #f3b4a8;
+  border-color: rgba(243, 180, 168, 0.5);
+}
+.viewer__stage {
+  position: relative;
+  overflow: auto;
+  display: grid;
+  place-items: center;
+  touch-action: pan-x pan-y pinch-zoom;
+  -webkit-overflow-scrolling: touch;
+}
+.viewer__stage img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  background: #fff;
+}
+.viewer__stage--full {
+  place-items: start;
+}
+.viewer__stage--full img {
+  max-width: none;
+  max-height: none;
+}
+.viewer__loading,
+.viewer__pdf {
+  text-align: center;
+  opacity: 0.85;
+}
+.viewer__nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 44px;
+  height: 64px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  font-size: 2rem;
+  cursor: pointer;
+}
+.viewer__nav--prev {
+  left: 0.5rem;
+}
+.viewer__nav--next {
+  right: 0.5rem;
+}
+.viewer__stage--full .viewer__nav {
+  position: fixed;
+}
+.viewer__error {
+  width: 100%;
+  margin: 0;
+  color: #f3b4a8;
+}
+.receipt-file {
+  cursor: zoom-in;
+  padding: 0;
+  font: inherit;
+}
