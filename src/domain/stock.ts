@@ -635,3 +635,59 @@ export async function moveArrangement(
   await batch.commit();
   return opId;
 }
+
+// ---------- correcting purchase dates ----------
+
+/**
+ * Changes the date on purchase lots (Amanda, Dec 16): a hand-entered date
+ * that was wrong, or a receipt whose date was corrected. Quantities, costs
+ * and places never change. Because retired cost is drawn from the oldest
+ * purchases first, every FIFO retirement of the product is re-priced in the
+ * same step; manual choices stay as entered. One ledger entry per product.
+ * Returns how many lots changed.
+ */
+export async function redateLots(
+  db: Firestore,
+  actor: Actor,
+  input: { lotIds: string[]; acquiredOn: string | null; note?: string },
+): Promise<number> {
+  if (input.acquiredOn !== null && !/^\d{4}-\d{2}-\d{2}$/.test(input.acquiredOn)) throw new StockError('Date must be YYYY-MM-DD.');
+  const snaps = await Promise.all(input.lotIds.map((id) => getDoc(doc(db, 'acquisitions', id))));
+  const byProduct = new Map<string, string[]>();
+  for (const s of snaps) {
+    if (!s.exists() || (s.get('acquiredOn') ?? null) === input.acquiredOn) continue;
+    const pid = s.get('productId') as string;
+    byProduct.set(pid, [...(byProduct.get(pid) ?? []), s.id]);
+  }
+  let changed = 0;
+  for (const [productId, ids] of byProduct) {
+    const [lots, existing] = await Promise.all([readLots(db, productId), readRetirements(db, productId)]);
+    const opId = newOpId();
+    const batch = writeBatch(db);
+    writeMovement(db, batch, opId, actor, 'redate', {
+      productId,
+      lotIds: ids,
+      fromDates: ids.map((id) => lots.find((l) => l.id === id)?.acquiredOn ?? null),
+      toDate: input.acquiredOn,
+      note: input.note ?? null,
+    });
+    for (const id of ids) batch.update(doc(db, 'acquisitions', id), { acquiredOn: input.acquiredOn, lastOp: opId });
+    rewriteChangedAllocations(
+      db,
+      batch,
+      opId,
+      lots.map((l) => (ids.includes(l.id) ? { ...l, acquiredOn: input.acquiredOn } : l)),
+      existing.map((r) => ({ id: r.id, qty: r.qty, date: r.date, method: r.method, manual: r.manual })),
+      new Map(existing.map((r) => [r.id, r])),
+    );
+    await batch.commit();
+    changed += ids.length;
+  }
+  return changed;
+}
+
+/** Brings every purchase recorded from a receipt in line with the receipt's (corrected) date. */
+export async function redateReceiptLots(db: Firestore, actor: Actor, receiptId: string, date: string | null): Promise<number> {
+  const snap = await getDocs(query(collection(db, 'acquisitions'), where('receiptId', '==', receiptId)));
+  return redateLots(db, actor, { lotIds: snap.docs.map((d) => d.id), acquiredOn: date, note: 'Receipt date corrected' });
+}

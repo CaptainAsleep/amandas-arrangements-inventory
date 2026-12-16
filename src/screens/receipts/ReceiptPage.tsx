@@ -10,7 +10,7 @@ import {
   updateReceipt,
   type ReceiptDoc,
 } from '../../data/receiptOps';
-import { UndoBlocked } from '../../domain/stock';
+import { UndoBlocked, redateReceiptLots } from '../../domain/stock';
 import { locationName } from '../../data/model';
 import { STATUS_LABELS } from '../../domain/types';
 import { formatMoney, lineState, lineTotal, needsOverlapReview, parseMoney, remainingUnits, summarize, type ReceiptLine } from '../../domain/receipts';
@@ -778,6 +778,8 @@ function ReceiptFile({ f, onOpen }: { f: StoredPhoto; onOpen: () => void }) {
 
 function ReceiptEditSheet({ r, onClose, onDelete }: { r: ReceiptDoc; onClose: () => void; onDelete: () => void }) {
   const { db } = useInventory();
+  const actor = useActor();
+  const [saving, setSaving] = useState(false);
   const cents = (v: number | null) => (v === null ? '' : (v / 100).toFixed(2));
   const [f, setF] = useState({
     retailer: r.retailer,
@@ -803,14 +805,24 @@ function ReceiptEditSheet({ r, onClose, onDelete }: { r: ReceiptDoc; onClose: ()
       totalCents: parseMoney(f.total),
     };
     if (Object.values(amounts).some((v) => Number.isNaN(v))) return setError('Check the amounts: numbers only, like 12.99.');
-    await updateReceipt(db, r.id, {
-      retailer: f.retailer.trim(),
-      storeLocation: f.storeLocation.trim(),
-      date: f.date || null,
-      notes: f.notes,
-      ...amounts,
-    });
-    onClose();
+    setSaving(true);
+    try {
+      await updateReceipt(db, r.id, {
+        retailer: f.retailer.trim(),
+        storeLocation: f.storeLocation.trim(),
+        date: f.date || null,
+        notes: f.notes,
+        ...amounts,
+      });
+      // A corrected date carries through to the purchase history of every piece
+      // already placed or matched from this receipt (Amanda, Dec 16).
+      if ((f.date || null) !== (r.date ?? null) && actor) await redateReceiptLots(db, actor, r.id, f.date || null);
+      onClose();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
   }
   return (
     <Sheet
@@ -822,8 +834,8 @@ function ReceiptEditSheet({ r, onClose, onDelete }: { r: ReceiptDoc; onClose: ()
           <button className="btn btn--quiet" onClick={onClose}>
             {dirty ? 'Discard changes' : 'Cancel'}
           </button>
-          <button className="btn" onClick={() => void save()}>
-            Save
+          <button className="btn" disabled={saving} onClick={() => void save()}>
+            {saving ? 'Saving…' : 'Save'}
           </button>
         </>
       }
@@ -834,7 +846,7 @@ function ReceiptEditSheet({ r, onClose, onDelete }: { r: ReceiptDoc; onClose: ()
       <Field label="Location">
         <input type="text" value={f.storeLocation} onChange={set('storeLocation')} />
       </Field>
-      <Field label="Date">
+      <Field label="Date" hint={f.date !== (r.date ?? '') ? 'Pieces already placed from this receipt will show the new date in their purchase history.' : undefined}>
         <input type="date" value={f.date} onChange={set('date')} />
       </Field>
       <div className="two-col">

@@ -6,7 +6,8 @@ import { locationLink, missingForComplete, termName, wherePieces, type Product }
 import { updateProduct } from '../data/ops';
 import { STATUS_LABELS, type Acquisition, type Retirement, type Status } from '../domain/types';
 import type { VocabListKey } from '../domain/vocab';
-import { useAuth } from '../lib/auth';
+import { useActor, useAuth } from '../lib/auth';
+import { redateLots } from '../domain/stock';
 import { PhotoBlock } from '../media/PhotoBlock';
 import { PageHeader } from '../ui/PageHeader';
 import { formatDate } from '../lib/format';
@@ -51,6 +52,7 @@ function ProductView({ p }: { p: Product }) {
   const [adding, setAdding] = useState(false);
   const [changing, setChanging] = useState<{ locationId: string; status: Status; qty: number } | null>(null);
   const [lots, setLots] = useState<Acquisition[]>([]);
+  const [redating, setRedating] = useState<Acquisition | null>(null);
   const [retired, setRetired] = useState<Retirement[]>([]);
   const [localPhoto, setLocalPhoto] = useState<string | null>(null);
 
@@ -233,7 +235,13 @@ function ProductView({ p }: { p: Product }) {
                         </div>
                       </div>
                       <span className="row__qty">{l.units}</span>
-                      <span />
+                      {canEdit && l.units > 0 ? (
+                        <button className="btn btn--quiet btn--small" onClick={() => setRedating(l)}>
+                          Date
+                        </button>
+                      ) : (
+                        <span />
+                      )}
                     </li>
                   ))}
               </ul>
@@ -270,6 +278,7 @@ function ProductView({ p }: { p: Product }) {
 
       {adding && <AddItemSheet product={p} onClose={() => setAdding(false)} />}
       {editing && <EditProductSheet p={p} onClose={() => setEditing(false)} />}
+      {redating && <RedateSheet lot={redating} onClose={() => setRedating(null)} />}
       {changing && (
         <ChangeSheet
           productId={p.id}
@@ -340,6 +349,82 @@ function EditProductSheet({ p, onClose }: { p: Product; onClose: () => void }) {
         </Field>
       )}
       {error && <p className="form-error">{error}</p>}
+    </Sheet>
+  );
+}
+
+/**
+ * Fix the date on one purchase (Amanda, Dec 16). A receipt's purchases take
+ * the receipt's date, so for those the receipt is where to change it; that
+ * updates every piece from it at once.
+ */
+function RedateSheet({ lot, onClose }: { lot: Acquisition; onClose: () => void }) {
+  const { db } = useInventory();
+  const actor = useActor();
+  const [date, setDate] = useState(lot.acquiredOn ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const fromReceipt = !!lot.receiptId;
+
+  async function save() {
+    if (!db || !actor) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await redateLots(db, actor, { lotIds: [lot.id], acquiredOn: date || null });
+      onClose();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet
+      title="Purchase date"
+      open
+      onClose={onClose}
+      footer={
+        fromReceipt ? (
+          <button className="btn btn--quiet" onClick={onClose}>
+            Close
+          </button>
+        ) : (
+          <>
+            <button className="btn btn--quiet" onClick={onClose}>
+              Cancel
+            </button>
+            <button className="btn" disabled={busy || (date || null) === (lot.acquiredOn ?? null)} onClick={() => void save()}>
+              {busy ? 'Saving…' : 'Save date'}
+            </button>
+          </>
+        )
+      }
+    >
+      <p className="muted" style={{ margin: 0 }}>
+        {lot.units} piece{lot.units === 1 ? '' : 's'} · {lot.acquiredOn ? formatDate(lot.acquiredOn) : 'date unknown'}
+      </p>
+      {fromReceipt ? (
+        <p style={{ margin: 0 }}>
+          These came from a receipt, so they use the receipt’s date. <Link to={`/receipts/${lot.receiptId}`}>Open the receipt</Link> and fix the date with
+          Edit; every piece from it updates together.
+        </p>
+      ) : (
+        <>
+          <Field label="Date acquired" hint="Leave blank if you don’t know.">
+            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          </Field>
+          <p className="muted" style={{ margin: 0 }}>
+            Only the date changes. If any of this item was retired, its cost is worked out again, since retired pieces are costed from the oldest purchases first.
+          </p>
+        </>
+      )}
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
     </Sheet>
   );
 }
