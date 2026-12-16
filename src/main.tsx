@@ -14,12 +14,14 @@ import './styles/theme.css';
 import './styles/app.css';
 import { AuthProvider } from './lib/auth';
 import { App } from './App';
+import { UpdateToast } from './components/UpdateToast';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
       <AuthProvider>
         <App />
+        <UpdateToast />
       </AuthProvider>
     </BrowserRouter>
   </StrictMode>,

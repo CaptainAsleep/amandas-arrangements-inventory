@@ -7,7 +7,9 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
+      // Prompt, not autoUpdate: a deploy shows a Refresh button (src/components/UpdateToast.tsx)
+      // instead of reloading the page under Amanda mid-receipt.
+      registerType: 'prompt',
       includeAssets: ['favicon.ico', 'favicon-32.png', 'apple-touch-icon.png'],
       manifest: {
         name: "Amanda's Arrangements · Inventory",

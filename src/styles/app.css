@@ -2384,3 +2384,38 @@ input[type='date']::-webkit-calendar-picker-indicator {
 .page--find .grid-cards {
   align-items: start;
 }
+
+/* New version ready (src/components/UpdateToast.tsx) */
+.update-toast {
+  position: fixed;
+  left: 1rem;
+  right: 1rem;
+  bottom: calc(var(--nav-h) + var(--safe-bottom) + 0.75rem);
+  z-index: 40; /* under sheets, so it never covers a form */
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.7rem 0.75rem 0.7rem 1rem;
+  background: var(--ink);
+  color: var(--cream);
+  border-radius: 14px;
+  box-shadow: 0 8px 24px rgba(40, 30, 20, 0.25);
+  font-size: 0.92rem;
+}
+.update-toast__btn {
+  flex: none;
+  min-height: 40px;
+  padding: 0.4rem 1rem;
+  background: var(--gold);
+  color: var(--ink);
+  border-color: var(--gold);
+}
+@media (min-width: 900px) {
+  .update-toast {
+    left: auto;
+    right: 1.5rem;
+    bottom: 1.5rem;
+    max-width: 26rem;
+  }
+}
