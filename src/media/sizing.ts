@@ -9,12 +9,25 @@ export const READING_MAX = 4096;
 export const READING_MAX_PIXELS = 12_600_000; // a 12 MP phone photo (12.19 MP) goes as is
 export const READING_QUALITY = 0.88;
 
-/** Size of the image sent for reading: long edge ≤ 4096 and ≤ 12 MP, never enlarging. */
-export function readingSize(w: number, h: number): { width: number; height: number } {
+/**
+ * All the photos of one reading together stay under this many pixels, so a
+ * 10-section receipt is a request a phone can send in reasonable time.
+ * Up to 4 sections still go at full 12 MP; 10 sections go at about 5 MP each,
+ * still far more than receipt text needs.
+ */
+export const READING_TOTAL_PIXELS = 50_400_000;
+
+/** Pixel cap per photo when `sections` photos are read together. */
+export function readingPixelsFor(sections: number): number {
+  return Math.min(READING_MAX_PIXELS, Math.floor(READING_TOTAL_PIXELS / Math.max(1, sections)));
+}
+
+/** Size of the image sent for reading: long edge ≤ 4096 and ≤ 12 MP (less when many are read together), never enlarging. */
+export function readingSize(w: number, h: number, maxPixels = READING_MAX_PIXELS): { width: number; height: number } {
   const edge = fitWithin(w, h, READING_MAX);
   const px = edge.width * edge.height;
-  if (px <= READING_MAX_PIXELS) return edge;
-  const k = Math.sqrt(READING_MAX_PIXELS / px);
+  if (px <= maxPixels) return edge;
+  const k = Math.sqrt(maxPixels / px);
   return { width: Math.max(1, Math.floor(edge.width * k)), height: Math.max(1, Math.floor(edge.height * k)) };
 }
 

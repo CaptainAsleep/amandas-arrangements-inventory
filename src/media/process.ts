@@ -1,4 +1,4 @@
-import { PREVIEW_MAX, PREVIEW_QUALITY, READING_QUALITY, THUMB_MAX, THUMB_QUALITY, fitWithin, readingSize } from './sizing';
+import { PREVIEW_MAX, PREVIEW_QUALITY, READING_QUALITY, THUMB_MAX, THUMB_QUALITY, fitWithin, readingPixelsFor, readingSize } from './sizing';
 
 /**
  * Turns one captured file into what we store (R19):
@@ -116,11 +116,11 @@ async function render(file: Blob, size: { width: number; height: number }, quali
  * sensible size and type, otherwise a ≤4096px / ≤12 MP JPEG made from the
  * original (never from the 1600px preview, which is too small for long receipts).
  */
-export async function readingImage(img: ProcessedImage): Promise<{ blob: Blob; mimeType: string }> {
+export async function readingImage(img: ProcessedImage, sections = 1): Promise<{ blob: Blob; mimeType: string }> {
   if (img.contentType === 'application/pdf' || img.width === null || img.height === null) {
     return { blob: img.original, mimeType: img.contentType };
   }
-  const size = readingSize(img.width, img.height);
+  const size = readingSize(img.width, img.height, readingPixelsFor(sections));
   const fits = size.width === img.width && size.height === img.height;
   if (fits && /^image\/(jpeg|png|webp)$/.test(img.contentType) && img.original.size <= 6_000_000) {
     return { blob: img.original, mimeType: img.contentType };

@@ -98,7 +98,7 @@ export interface ReadingPart {
 }
 
 /** At most this many photos are read together (request size and reliability). */
-export const MAX_SECTIONS = 6;
+export const MAX_SECTIONS = 10;
 
 async function toBase64(blob: Blob): Promise<string> {
   const buf = new Uint8Array(await blob.arrayBuffer());

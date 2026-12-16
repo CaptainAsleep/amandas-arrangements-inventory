@@ -40,7 +40,7 @@ export function ReadPageSheet({
     const { r, lines, pages } = start;
     void (async () => {
       try {
-        const parts = await Promise.all(pages.map(readingImage));
+        const parts = await Promise.all(pages.map((p) => readingImage(p, pages.length)));
         const reading = await readReceipt(parts, lines.length ? 'page' : 'receipt');
         if (!live) return;
         if (readingIsEmpty(reading)) return setState('failed');

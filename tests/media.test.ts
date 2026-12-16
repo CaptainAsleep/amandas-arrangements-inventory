@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { backoffMs, idbQueueStore, UploadQueue, type QueueStore, type UploadBackend } from '../src/media/queue';
-import { fitWithin, photoFolder, readingSize } from '../src/media/sizing';
+import { fitWithin, photoFolder, readingPixelsFor, readingSize } from '../src/media/sizing';
 import type { ProcessedImage } from '../src/media/process';
 
 const img = (type = 'image/jpeg'): ProcessedImage => ({
@@ -174,5 +174,10 @@ describe('reading size for receipts', () => {
     expect(Math.max(big.width, big.height)).toBeLessThanOrEqual(4096);
     expect(big.width * big.height).toBeLessThanOrEqual(12_600_000);
     expect(readingSize(1000, 6000)).toEqual({ width: 683, height: 4096 }); // panorama of a very long receipt
+    // Ten sections together: about 5 MP each; four or fewer stay at full size.
+    expect(readingPixelsFor(4)).toBe(12_600_000);
+    const ten = readingSize(3024, 4032, readingPixelsFor(10));
+    expect(ten.width * ten.height).toBeLessThanOrEqual(5_040_000);
+    expect(ten.width).toBeGreaterThan(1900);
   });
 });

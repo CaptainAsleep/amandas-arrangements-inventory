@@ -198,7 +198,7 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
     }
     setStep('reading');
     try {
-      const parts = await Promise.all(list.map((x) => readingImage(x.img)));
+      const parts = await Promise.all(list.map((x) => readingImage(x.img, list.length)));
       const r = await readReceipt(parts);
       if (readingIsEmpty(r)) {
         setRead('failed');
@@ -334,7 +334,7 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
       {step === 'reading' && (
         <div role="status" aria-live="polite">
           {strip(false)}
-          <p className="reading-status">{n > 1 ? `Reading ${n} sections… this can take up to half a minute.` : 'Reading the receipt…'}</p>
+          <p className="reading-status">{n > 1 ? `Reading ${n} sections… this can take up to a minute.` : 'Reading the receipt…'}</p>
         </div>
       )}
 
