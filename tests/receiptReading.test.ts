@@ -133,40 +133,6 @@ describe('coupons under an item', () => {
   });
 });
 
-describe('a page added later', async () => {
-  const { markDuplicates } = await import('../src/media/receiptReading');
-  const existing = [
-    { itemNumber: '0457712', description: 'Ribbon Wired Gold', lineTotalCents: 399, actualPriceCents: 399, purchaseQty: 1 },
-    { itemNumber: '', description: 'Wreath 24in', lineTotalCents: 2999, actualPriceCents: 2999, purchaseQty: 1 },
-  ];
-  const line = (o: Partial<import('../src/media/receiptReading').ReadLine>) => ({
-    itemNumber: '',
-    description: '',
-    purchaseQty: 1,
-    regularPriceCents: null,
-    actualPriceCents: null,
-    lineDiscountCents: null,
-    lineTotalCents: null,
-    ...o,
-  });
-  it('flags lines already on the receipt by item number, or by description and amount', () => {
-    const r = markDuplicates(
-      [
-        line({ itemNumber: '0457712', description: 'RIBBON GOLD', lineTotalCents: 399 }),
-        line({ description: 'WREATH 24IN', lineTotalCents: 2999 }),
-        line({ description: 'Wreath 24in', lineTotalCents: 1999 }),
-        line({ itemNumber: '3390012', description: 'Pumpkin', lineTotalCents: 598 }),
-      ],
-      existing,
-    );
-    expect(r.map((x) => x.duplicate)).toEqual([true, true, false, false]);
-  });
-  it('one existing line explains only one read line (an item rung up twice stays)', () => {
-    const r = markDuplicates([line({ itemNumber: '0457712' }), line({ itemNumber: '0457712' })], existing);
-    expect(r.map((x) => x.duplicate)).toEqual([true, false]);
-  });
-});
-
 describe('retrying refused readings', async () => {
   const { withRetries, isRetryable } = await import('../src/media/readReceipt');
   const refused = new Error('AI: Error fetching from https://x:generateContent: [403 ] Access requires an eligible paid billing account');
@@ -266,39 +232,20 @@ describe('Hobby Lobby sale lines (real receipt, Dec 1 2026)', () => {
 });
 
 describe('long receipts read in batches', async () => {
-  const { mergeBatches, batchRanges } = await import('../src/media/receiptReading');
-  const line = (d: string, cents: number) => ({
-    itemNumber: '',
-    description: d,
-    purchaseQty: 1,
-    regularPriceCents: null,
-    actualPriceCents: cents,
-    lineDiscountCents: null,
-    lineTotalCents: cents,
-  });
-  const reading = (items: ReturnType<typeof line>[], extra = {}) => ({
-    retailer: null, storeLocation: null, date: null, subtotalCents: null, discountCents: null, taxCents: null, totalCents: null, items, ...extra,
-  });
+  const { batchRanges, planBatches } = await import('../src/media/receiptReading');
   it('splits evenly: 7 → 4 + 3, 12 → 4 + 4 + 4, 5 → one request', () => {
     expect(batchRanges(7, 5)).toEqual([[0, 4], [4, 7]]);
     expect(batchRanges(12, 5)).toEqual([[0, 4], [4, 8], [8, 12]]);
     expect(batchRanges(5, 5)).toEqual([[0, 5]]);
   });
-  it('keeps lines repeated where two batches’ photos overlap once, and takes header from the top and totals from the bottom', () => {
-    const a = reading([line('A', 100), line('B', 200), line('C', 300)], { retailer: 'Hobby Lobby', date: '2026-12-01', totalCents: 999 });
-    const b = reading([line('B', 200), line('C', 300), line('D', 400)], { totalCents: 1000, taxCents: 60 });
-    const { reading: r, seamRepeats } = mergeBatches([a, b]);
-    expect(r.items.map((l) => l.description)).toEqual(['A', 'B', 'C', 'D']);
-    expect(seamRepeats).toBe(2);
-    expect(r.retailer).toBe('Hobby Lobby');
-    expect(r.totalCents).toBe(1000);
-    expect(r.taxCents).toBe(60);
-  });
-  it('keeps everything when the batches don’t repeat anything, including the same item rung up twice in one batch', () => {
-    const a = reading([line('X', 999), line('X', 999)]);
-    const b = reading([line('Y', 100)]);
-    const { reading: r, seamRepeats } = mergeBatches([a, b]);
-    expect(r.items).toHaveLength(3);
-    expect(seamRepeats).toBe(0);
+  it('plans batches by request size as well as count (brief §1)', () => {
+    const mb = 1_000_000;
+    // Small photos: count decides, kept even.
+    expect(planBatches(Array(7).fill(2 * mb), 5, 13.5 * mb)).toEqual([[0, 4], [4, 7]]);
+    // Large photos: four of these would be too big for one request, so three go together.
+    expect(planBatches(Array(6).fill(4 * mb), 5, 13.5 * mb)).toEqual([[0, 3], [3, 6]]);
+    // One oversized photo (a big PDF) goes on its own; it is made smaller or refused when read.
+    expect(planBatches([2 * mb, 20 * mb, 2 * mb], 5, 13.5 * mb)).toEqual([[0, 1], [1, 2], [2, 3]]);
+    expect(planBatches([], 5, 13.5 * mb)).toEqual([]);
   });
 });

@@ -19,6 +19,7 @@ import { Staging } from './screens/Staging';
 import { ReserveList, ReservePage } from './screens/Reserve';
 import { SettingsList, SettingsListsIndex } from './screens/SettingsLists';
 import { Places } from './screens/Places';
+import { Stores } from './screens/receipts/Stores';
 import { Consolidate } from './screens/Consolidate';
 import { UploadsProvider } from './media/UploadsProvider';
 import { InventoryProvider } from './data/InventoryProvider';
@@ -52,6 +53,7 @@ export function App() {
             <Route path="settings/lists" element={<SettingsListsIndex />} />
             <Route path="settings/lists/:key" element={<SettingsList />} />
             <Route path="settings/places" element={<Places />} />
+            <Route path="settings/stores" element={<Stores />} />
             <Route path="settings/photo-check" element={<PhotoCheck />} />
             <Route path="*" element={<Navigate to="/find" replace />} />
           </Route>

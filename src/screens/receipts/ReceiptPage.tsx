@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useInventory } from '../../data/InventoryProvider';
 import {
@@ -13,16 +13,10 @@ import {
 import { UndoBlocked } from '../../domain/stock';
 import { locationName } from '../../data/model';
 import { STATUS_LABELS } from '../../domain/types';
-import {
-  formatMoney,
-  lineState,
-  lineTotal,
-  mismatchHint,
-  parseMoney,
-  remainingUnits,
-  summarize,
-  type ReceiptLine,
-} from '../../domain/receipts';
+import { formatMoney, lineState, lineTotal, needsOverlapReview, parseMoney, remainingUnits, summarize, type ReceiptLine } from '../../domain/receipts';
+import { reconcile, seamLabel, type Reconciliation, type ReconcileIssue } from '../../domain/reconcile';
+import { buildTasks, canCombine, checklistCounts, ITEM_NUMBER_LABELS, normSku, storeSetting, type CatalogTask } from '../../domain/tasks';
+import { combineTasks } from '../../data/taskOps';
 import { getFirebase } from '../../lib/firebase';
 import { useActor, useAuth } from '../../lib/auth';
 import { AddPhotoTile } from '../../media/AddPhotoTile';
@@ -34,11 +28,11 @@ import { useUploads } from '../../media/UploadsProvider';
 import type { StoredPhoto } from '../../media/queue';
 import { Sheet } from '../../ui/Sheet';
 import { Empty, Field } from '../../ui/controls';
-import { LineEditSheet, LineSheet } from './LineSheets';
-import { ReadPageSheet } from './ReadPageSheet';
+import { LineEditSheet, skuOf, TaskLines, taskMeta, TaskSheet, taskTitle } from './LineSheets';
+import { ReadPageSheet, type AddedPage } from './ReadPageSheet';
+import { OverlapSheet, StoreSheet } from './ReviewSheets';
 import { readerStatus } from '../../media/readReceipt';
-import type { ProcessedImage } from '../../media/process';
-import { useReceipt } from './useReceipt';
+import { useReceipt, useStoredTasks, useStoreSettings } from './useReceipt';
 
 export function ReceiptPage() {
   const { id } = useParams();
@@ -58,39 +52,85 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
   const { db, productById } = useInventory();
   const { canEdit } = useAuth();
   const { queue, summary: uploads } = useUploads();
+  const stored = useStoredTasks(db, r.id);
+  const stores = useStoreSettings(db);
+  const store = storeSetting(r.retailer, stores);
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [openLine, setOpenLine] = useState<string | null>(null);
+  const [openTask, setOpenTask] = useState<string | null>(null);
+  const [reviewLine, setReviewLine] = useState<string | null>(null);
   const [onlyOpen, setOnlyOpen] = useState(false);
+  const [view, setView] = useState<'tasks' | 'lines'>('tasks');
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [storeSheet, setStoreSheet] = useState(false);
+  const [combineError, setCombineError] = useState<string | null>(null);
   const [pending, setPending] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [viewing, setViewing] = useState<string | null>(null);
   /** Pages added in this visit, offered for reading (the rest of a long receipt). */
-  const [added, setAdded] = useState<ProcessedImage[]>([]);
+  const [added, setAdded] = useState<AddedPage[]>([]);
   const [readingPages, setReadingPages] = useState(false);
   const canRead = readerStatus() !== 'off';
   const s = summarize(r, lines);
-  const hint = mismatchHint(lines, s.differenceCents);
+
+  const { tasks, conflicts } = useMemo(() => buildTasks(lines, stored, { store, autoOff: r.autoOff }), [lines, stored, store, r.autoOff]);
+  const counts = checklistCounts(tasks, lines);
+  const rec = reconcile(r, lines);
 
   useEffect(() => {
-    if (db && canEdit) void syncReceiptSummary(db, r, lines);
-  }, [db, canEdit, r, lines]);
+    if (db && canEdit) void syncReceiptSummary(db, r, lines, counts.tasksRemaining);
+  }, [db, canEdit, r, lines, counts.tasksRemaining]);
 
   useEffect(() => {
     if (queue) void queue.localPreviewFor({ kind: 'receipt', docId: r.id }).then(setPending);
   }, [queue, uploads, r.id]);
 
-  const shown = onlyOpen ? lines.filter((l) => lineState(l) !== 'resolved') : lines;
-  const selected = lines.find((l) => l.id === openLine) ?? null;
+  const shownTasks = onlyOpen ? tasks.filter((t) => t.state !== 'resolved' || t.review) : tasks;
+  const selected = tasks.find((t) => t.id === openTask) ?? null;
+  const reviewing = lines.find((l) => l.id === reviewLine) ?? null;
+  const taskOfLine = (id: string) => tasks.find((t) => t.lines.some((l) => l.id === id));
+  const firstReview = tasks.find((t) => t.review)?.lines.find(needsOverlapReview);
+  const hasNumbers = lines.some((l) => l.itemNumber);
+  // An unknown store with repeated item numbers: offer the setting once, quietly (§6).
+  const repeats =
+    store.itemNumbers === 'unknown'
+      ? new Set(
+          lines
+            .filter((l) => !l.excluded && l.class === 'inventory' && l.itemNumber)
+            .map((l) => normSku(l.itemNumber))
+            .filter((sku, i, all) => all.indexOf(sku) !== i),
+        ).size
+      : 0;
+
+  function toggle(id: string) {
+    const next = new Set(picked);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setPicked(next);
+  }
+
+  async function combine() {
+    if (!db) return;
+    setCombineError(null);
+    try {
+      await combineTasks(
+        db,
+        r.id,
+        tasks.filter((t) => picked.has(t.id)),
+      );
+      setPicked(new Set());
+      setSelecting(false);
+    } catch (e) {
+      setCombineError((e as Error).message);
+    }
+  }
 
   const totalRows: [string, string][] = (
     [
       ['Inventory', s.inventoryCents ? formatMoney(s.inventoryCents) : ''],
       ['Supplies', s.suppliesCents ? formatMoney(s.suppliesCents) : ''],
       ['Personal (excluded)', s.personalCents ? formatMoney(s.personalCents) : ''],
-      ['Receipt discount', r.discountCents ? `−${formatMoney(r.discountCents)}` : ''],
-      ['Tax', r.taxCents !== null ? formatMoney(r.taxCents) : ''],
-      ['Printed total', r.totalCents !== null ? formatMoney(r.totalCents) : ''],
     ] as [string, string][]
   ).filter(([, v]) => v);
 
@@ -120,8 +160,8 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
             allowPdf
             className={r.files?.length || pending ? '' : 'file-add--wide'}
             onCaptured={async (img) => {
-              await queue.enqueue({ kind: 'receipt', docId: r.id, receipt: { date: r.date ?? '', retailer: r.retailer } }, img, 'append');
-              setAdded((a) => [...a, img]);
+              const fileId = await queue.enqueue({ kind: 'receipt', docId: r.id, receipt: { date: r.date ?? '', retailer: r.retailer } }, img, 'append');
+              setAdded((a) => [...a, { img, fileId }]);
             }}
           />
         )}
@@ -150,127 +190,188 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
             </button>
           )}
         </h2>
-        <div className="checklist-meta">
-          <span className="muted">
+        {/* Tasks are the work; lines are the record; pieces are what goes in totes (§9). */}
+        <div className="checklist-counts">
+          <strong>
             {s.lines
-              ? s.openLines
-                ? `${s.openLines} of ${s.lines} lines to finish · ${plural(s.remainingUnits, 'piece')} to place`
-                : 'Every line is finished.'
+              ? counts.tasksRemaining
+                ? `${plural(counts.tasksRemaining, 'cataloging task')} remaining`
+                : 'Every task is finished.'
               : 'Add each line from the receipt.'}
-          </span>
-          {s.lines > 0 && s.openLines > 0 && s.openLines < s.lines && (
-            <label className="check check--small">
-              <input type="checkbox" checked={onlyOpen} onChange={(e) => setOnlyOpen(e.target.checked)} /> Open only
-            </label>
+          </strong>
+          {s.lines > 0 && (
+            <span className="muted">
+              {plural(counts.lines, 'receipt line')} · {plural(counts.piecesToPlace, 'piece')} to place
+            </span>
           )}
         </div>
-        {shown.length ? (
+        {hasNumbers && (
+          <p className="store-numbers muted">
+            Item numbers at {store.name}: {ITEM_NUMBER_LABELS[store.itemNumbers]}
+            {canEdit && (
+              <>
+                {' · '}
+                <button className="link-button" onClick={() => setStoreSheet(true)}>
+                  Change
+                </button>
+              </>
+            )}
+          </p>
+        )}
+        {repeats > 0 && canEdit && (
+          <p className="notice store-hint">
+            {repeats === 1 ? 'An item number appears' : `${repeats} item numbers appear`} on more than one line. If {store.name} prints one number per
+            product, set its item numbers to Product-specific and those lines are combined for you.{' '}
+            <button className="link-button" onClick={() => setStoreSheet(true)}>
+              Set
+            </button>
+          </p>
+        )}
+        {conflicts.map((c) => (
+          <p key={c.itemNumber} className="notice store-hint">
+            #{c.itemNumber} is on {c.lines.length} lines{' '}
+            {c.reason === 'descriptions' ? 'with different descriptions' : 'already used for different items'}, so they weren’t combined.
+            Combine them yourself if they’re the same thing.
+          </p>
+        ))}
+        {counts.reviews > 0 && firstReview && (
+          <div className="notice notice--warn review-banner">
+            <span>
+              {counts.reviews === 1 ? 'One line' : `${counts.reviews} lines`} may be a repeat from overlapping photos. Check{' '}
+              {counts.reviews === 1 ? 'it' : 'them'} before placing.
+            </span>
+            <button className="btn btn--small" onClick={() => setReviewLine(firstReview.id)}>
+              Compare photos
+            </button>
+          </div>
+        )}
+        {s.lines > 0 && (
+          <div className="checklist-tools">
+            <div className="seg" role="radiogroup" aria-label="Show">
+              {(
+                [
+                  ['tasks', 'Tasks'],
+                  ['lines', 'Receipt lines'],
+                ] as const
+              ).map(([v, label]) => (
+                <button key={v} role="radio" aria-checked={view === v} className={view === v ? 'seg--on' : ''} onClick={() => setView(v)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            {view === 'tasks' && counts.tasksRemaining > 0 && counts.tasksRemaining < counts.tasks && (
+              <label className="check check--small">
+                <input type="checkbox" checked={onlyOpen} onChange={(e) => setOnlyOpen(e.target.checked)} /> Open only
+              </label>
+            )}
+            {view === 'tasks' && canEdit && tasks.filter(canCombine).length > 1 && (
+              <button
+                className="btn btn--small btn--quiet"
+                onClick={() => {
+                  setSelecting(!selecting);
+                  setPicked(new Set());
+                  setCombineError(null);
+                }}
+              >
+                {selecting ? 'Cancel' : 'Select'}
+              </button>
+            )}
+          </div>
+        )}
+        {selecting && (
+          <div className="combine-bar" role="region" aria-label="Combine for cataloging">
+            <span className="muted">
+              {picked.size ? `${picked.size} chosen` : 'Choose lines that are the same product.'}
+            </span>
+            <button className="btn btn--small" disabled={picked.size < 2} onClick={() => void combine()}>
+              Combine for cataloging
+            </button>
+            {combineError && <span className="form-error">{combineError}</span>}
+          </div>
+        )}
+
+        {view === 'tasks' ? (
+          shownTasks.length ? (
+            <ul className="rows">
+              {shownTasks.map((t) => (
+                <TaskRow
+                  key={t.id}
+                  task={t}
+                  productName={t.productIds.length ? productById.get(t.productIds[0]!)?.name : undefined}
+                  canOpen={canEdit || t.productIds.length > 0}
+                  selecting={selecting}
+                  eligible={canCombine(t)}
+                  checked={picked.has(t.id)}
+                  onToggle={() => toggle(t.id)}
+                  onOpen={() => (t.review && canEdit ? setReviewLine(t.lines.find(needsOverlapReview)!.id) : setOpenTask(t.id))}
+                  canEdit={canEdit}
+                />
+              ))}
+            </ul>
+          ) : (
+            <Empty>
+              {onlyOpen ? 'Nothing left to do.' : 'No lines yet.'}
+              {!onlyOpen && canEdit && (
+                <div>
+                  <button className="btn" onClick={() => setAdding(true)}>
+                    Add the first line
+                  </button>
+                </div>
+              )}
+            </Empty>
+          )
+        ) : (
           <ul className="rows">
-            {shown.map((l) => {
-              const st = lineState(l);
-              const product = l.productId ? productById.get(l.productId) : undefined;
-              const others = new Set([...(l.productIds ?? []), ...(l.productId ? [l.productId] : [])]).size - 1;
+            {lines.map((l) => {
+              const t = taskOfLine(l.id);
+              const st = l.excluded ? 'resolved' : lineState(l);
               return (
-                <li key={l.id} className={`row row--noimg line line--${l.class} line--${st}`}>
-                  <button type="button" className="line__main" onClick={() => setOpenLine(l.id)} disabled={!canEdit && !product}>
-                    {/* Once an item is chosen its own name leads; the printed text stays for reference (Dec 15 §2). */}
+                <li key={l.id} className={`row row--noimg line line--${l.class} line--${st}${l.excluded ? ' line--excluded' : ''}`}>
+                  <button
+                    type="button"
+                    className="line__main"
+                    onClick={() => (l.overlap ? setReviewLine(l.id) : t && setOpenTask(t.id))}
+                    disabled={!canEdit && !l.overlap}
+                  >
                     <span className="row__title">
-                      {product ? product.name : l.description || 'Line'}
-                      {product && others > 0 ? <span className="muted"> + {others} more</span> : null}
+                      <span className="muted">{l.seq}.</span> {l.description || 'Line'}
                     </span>
                     <span className="card__meta">
-                      {product ? <span className="line__printed">{l.description}</span> : null}
-                      {product ? ' · ' : ''}
                       {l.itemNumber ? `#${l.itemNumber} · ` : ''}
                       {l.purchaseQty} × {formatMoney(l.actualPriceCents)}
                       {l.regularPriceCents ? ` (reg. ${formatMoney(l.regularPriceCents)})` : ''} = {formatMoney(lineTotal(l))}
-                      {l.class === 'inventory' && l.expectedUnits !== l.purchaseQty ? ` · ${l.expectedUnits} pieces` : ''}
+                      {l.source?.section ? ` · section ${l.source.section}` : ''}
+                      {l.excluded ? ' · photographed twice, counted once' : ''}
+                      {!l.excluded && l.overlap?.state === 'review' ? ' · repeat or second purchase?' : ''}
+                      {!l.excluded && l.overlap?.state === 'keepBoth' ? ' · kept as a separate purchase' : ''}
                     </span>
                   </button>
-                  <button
-                    type="button"
-                    className="line__state"
-                    onClick={() => setOpenLine(l.id)}
-                    disabled={!canEdit && !product}
-                    aria-label={`${l.description || 'Line'}: ${stateLabel(l, st)}. Open`}
-                  >
-                    {stateLabel(l, st)}
-                    {canEdit && l.class === 'inventory' && st !== 'resolved' && <span aria-hidden="true"> ›</span>}
-                  </button>
+                  <span className="line__state line__state--quiet">
+                    {l.excluded ? 'Set aside' : l.class === 'supplies' ? 'Supplies' : l.class === 'personal' ? 'Personal' : st === 'resolved' ? 'Placed' : st === 'partial' ? `${remainingUnits(l)} left` : 'To do'}
+                  </span>
                   <span />
                 </li>
               );
             })}
           </ul>
-        ) : (
-          <Empty>
-            {onlyOpen ? 'Nothing left to do.' : 'No lines yet.'}
-            {!onlyOpen && canEdit && (
-              <div>
-                <button className="btn" onClick={() => setAdding(true)}>
-                  Add the first line
-                </button>
-              </div>
-            )}
-          </Empty>
         )}
       </div>
 
-      {(totalRows.length > 0 || s.lines > 0) && (
-        <div className="section">
-          <h2>Totals</h2>
-          {totalRows.length > 0 && (
-            <dl className="facts">
-              {totalRows.map(([k, v]) => (
-                <Fragment key={k}>
-                  <dt>{k}</dt>
-                  <dd>{v}</dd>
-                </Fragment>
-              ))}
-            </dl>
-          )}
-          {s.unknownAmountLines > 0 && (
-            <p className="muted">
-              {s.unknownAmountLines} line{s.unknownAmountLines === 1 ? ' has' : 's have'} no amount yet.
-            </p>
-          )}
-          {s.differenceCents !== null && s.differenceCents !== 0 && (
-            <div className="notice notice--warn">
-              <p style={{ margin: 0 }}>
-                {hint?.kind === 'doubled' ? (
-                  <>
-                    Lines come to {formatMoney(-s.differenceCents)} more than the printed total.{' '}
-                    <strong>{hint.lines[0].description || 'A line'}</strong> appears twice at exactly that amount, probably from overlapping
-                    photos. If it was only bought once, delete one of them.
-                  </>
-                ) : hint?.kind === 'extra' ? (
-                  <>Lines come to {formatMoney(hint.cents)} more than the printed total. A line may be doubled or mistyped.</>
-                ) : (
-                  <>
-                    Lines come to {formatMoney(s.differenceCents)} less than the printed total. A line may be missing
-                    {(r.files?.length ?? 0) > 0 ? ': check the end of the receipt, or add a photo of any part that wasn’t captured' : ''}.
-                  </>
-                )}
-              </p>
-              {hint?.kind === 'doubled' && canEdit && (
-                <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
-                  {hint.lines.map((l, i) => (
-                    <button key={l.id} className="btn btn--small btn--quiet" onClick={() => setOpenLine(l.id)}>
-                      Open {i === 0 ? 'first' : 'second'}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-          {s.differenceCents === 0 && <p className="muted">✓ Lines match the printed total.</p>}
-          {s.unallocated && <p className="muted">Tax and receipt discounts are kept as printed, not yet spread across items.</p>}
-          {r.totalCents === null && canEdit && (
-            <button className="link-button" onClick={() => setEditing(true)}>
-              Add the printed total to check the lines
-            </button>
-          )}
-        </div>
+      {(s.lines > 0 || r.subtotalCents !== null || r.totalCents !== null) && (
+        <ReconcileSection
+          r={r}
+          rec={rec}
+          totalRows={totalRows}
+          unallocated={s.unallocated}
+          canEdit={canEdit}
+          onReview={(id) => setReviewLine(id)}
+          onOpenLine={(id) => {
+            const t = taskOfLine(id);
+            if (t) setOpenTask(t.id);
+          }}
+          onViewPhotos={() => r.files?.[0] && setViewing(r.files[0].id)}
+          onEdit={() => setEditing(true)}
+        />
       )}
 
       {canEdit && (
@@ -308,7 +409,8 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
           onClose={() => setDeleting(false)}
           onOpenLine={(id) => {
             setDeleting(false);
-            setOpenLine(id);
+            const t = taskOfLine(id);
+            if (t) setOpenTask(t.id);
           }}
         />
       )}
@@ -322,10 +424,274 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
           }}
         />
       )}
+      {storeSheet && <StoreSheet retailer={r.retailer} setting={store} onClose={() => setStoreSheet(false)} />}
       {adding && <LineEditSheet receiptId={r.id} seq={(lines.at(-1)?.seq ?? 0) + 1} onClose={() => setAdding(false)} />}
-      {selected && <LineSheet receipt={r} line={selected} onClose={() => setOpenLine(null)} />}
+      {selected && !reviewing && (
+        <TaskSheet
+          receipt={r}
+          task={selected}
+          stored={stored}
+          onClose={() => setOpenTask(null)}
+          onReview={(id) => {
+            setOpenTask(null);
+            setReviewLine(id);
+          }}
+        />
+      )}
+      {reviewing && !viewing && (
+        <OverlapSheet
+          r={r}
+          line={reviewing}
+          lines={lines}
+          stored={stored}
+          onClose={() => setReviewLine(null)}
+          onOpenPhoto={(id) => setViewing(id)}
+        />
+      )}
     </section>
   );
+}
+
+/** One cataloging task on the checklist (§9). */
+function TaskRow({
+  task: t,
+  productName,
+  canOpen,
+  canEdit,
+  selecting,
+  eligible,
+  checked,
+  onToggle,
+  onOpen,
+}: {
+  task: CatalogTask;
+  productName?: string;
+  canOpen: boolean;
+  canEdit: boolean;
+  selecting: boolean;
+  eligible: boolean;
+  checked: boolean;
+  onToggle: () => void;
+  onOpen: () => void;
+}) {
+  const line = t.lines[0]!;
+  const sku = skuOf(t);
+  const label = taskStateLabel(t);
+  return (
+    <li className={`row row--noimg line line--${t.cls === 'mixed' ? 'inventory' : t.cls} line--${t.state}${t.review ? ' line--review' : ''}${selecting ? ' row--select' : ''}`}>
+      {selecting && (
+        <input type="checkbox" className="row__pick" disabled={!eligible} checked={checked} onChange={onToggle} aria-label={`Choose ${t.description || 'line'}`} />
+      )}
+      <button type="button" className="line__main" onClick={selecting ? (eligible ? onToggle : undefined) : onOpen} disabled={!canOpen && !selecting}>
+        {/* Once an item is chosen its own name leads; the printed text stays for reference (Dec 15 §2). */}
+        <span className="row__title">
+          {taskTitle(t, productName)}
+          {productName && t.productIds.length > 1 ? <span className="muted"> + {t.productIds.length - 1} more</span> : null}
+          {t.kind === 'auto' && <span className="tag tag--quiet">Combined</span>}
+          {t.kind === 'combine' && <span className="tag tag--quiet">Combined by you</span>}
+          {t.kind === 'split' && <span className="tag tag--quiet">Split</span>}
+        </span>
+        <span className="card__meta">
+          {productName ? <span className="line__printed">{t.description}</span> : null}
+          {productName ? ' · ' : ''}
+          {t.kind === 'line' ? (
+            <>
+              {line.itemNumber ? `#${line.itemNumber} · ` : ''}
+              {line.purchaseQty} × {formatMoney(line.actualPriceCents)}
+              {line.regularPriceCents ? ` (reg. ${formatMoney(line.regularPriceCents)})` : ''} = {formatMoney(lineTotal(line))}
+              {line.class === 'inventory' && line.expectedUnits !== line.purchaseQty ? ` · ${line.expectedUnits} pieces` : ''}
+            </>
+          ) : (
+            <>
+              {sku ? `#${sku} · ` : ''}
+              {taskMeta(t)}
+            </>
+          )}
+        </span>
+      </button>
+      <button
+        type="button"
+        className="line__state"
+        onClick={selecting ? undefined : onOpen}
+        disabled={selecting || !canOpen}
+        aria-label={`${t.description || 'Line'}: ${label}. Open`}
+      >
+        {label}
+        {canEdit && !selecting && t.cls === 'inventory' && (t.state !== 'resolved' || t.review) && <span aria-hidden="true"> ›</span>}
+      </button>
+      <span />
+      {t.lines.length > 1 && <TaskLines task={t} />}
+    </li>
+  );
+}
+
+function taskStateLabel(t: CatalogTask): string {
+  if (t.review) return 'Check repeat';
+  if (t.cls === 'supplies') return 'Supplies';
+  if (t.cls === 'personal') return 'Personal';
+  if (t.state === 'resolved') return 'Placed';
+  return t.state === 'partial' ? `${t.remaining} left` : 'To do';
+}
+
+/** Printed vs calculated, the difference, and what could explain it (brief §3). */
+function ReconcileSection({
+  r,
+  rec,
+  totalRows,
+  unallocated,
+  canEdit,
+  onReview,
+  onOpenLine,
+  onViewPhotos,
+  onEdit,
+}: {
+  r: ReceiptDoc;
+  rec: Reconciliation;
+  totalRows: [string, string][];
+  unallocated: boolean;
+  canEdit: boolean;
+  onReview: (lineId: string) => void;
+  onOpenLine: (lineId: string) => void;
+  onViewPhotos: () => void;
+  onEdit: () => void;
+}) {
+  const d = rec.differenceCents;
+  const rows: [string, string][] = [
+    ...(rec.printedSubtotalCents !== null ? [['Printed subtotal', formatMoney(rec.printedSubtotalCents)] as [string, string]] : []),
+    [`Calculated from lines${rec.unknownAmountLines ? ` (${plural(rec.unknownAmountLines, 'line')} without an amount)` : ''}`, formatMoney(rec.calculatedSubtotalCents)],
+    ...(d !== null && d !== 0 ? [['Difference', `${d > 0 ? '' : '−'}${formatMoney(Math.abs(d))}`] as [string, string]] : []),
+    ...(r.discountCents ? [['Receipt discount', `−${formatMoney(r.discountCents)}`] as [string, string]] : []),
+    ...(rec.printedTaxCents !== null ? [['Printed tax', formatMoney(rec.printedTaxCents)] as [string, string]] : []),
+    ...(rec.printedTotalCents !== null ? [['Printed total', formatMoney(rec.printedTotalCents)] as [string, string]] : []),
+  ];
+  const explained = rec.issues.filter((i) => (i.kind === 'excluded' || i.kind === 'review') && i.explains);
+  const basisWord = rec.basis === 'subtotal' ? 'subtotal' : 'total';
+  return (
+    <div className="section">
+      <h2>Totals</h2>
+      <dl className="facts">
+        {rows.map(([k, v]) => (
+          <Fragment key={k}>
+            <dt>{k}</dt>
+            <dd>{v}</dd>
+          </Fragment>
+        ))}
+      </dl>
+      {d === 0 && (
+        <p className="muted">
+          ✓ Lines match the printed {basisWord}
+          {rec.matchedAfterDiscount ? ' (after the receipt discount)' : ''}.
+        </p>
+      )}
+      {d !== null && d !== 0 && (
+        <div className="notice notice--warn">
+          <p style={{ margin: 0 }}>
+            {d > 0
+              ? `Lines come to ${formatMoney(d)} less than the printed ${basisWord}.`
+              : `Lines come to ${formatMoney(-d)} more than the printed ${basisWord}.`}{' '}
+            {!explained.length && !rec.issues.some((i) => i.kind === 'unread' || i.kind === 'gap' || i.kind === 'doubled') &&
+              (d > 0 ? 'A line may be missing or mistyped.' : 'A line may be doubled or mistyped.')}
+          </p>
+        </div>
+      )}
+      {rec.issues.length > 0 && (
+        <ul className="reconcile-issues">
+          {rec.issues.map((i, k) => (
+            <li key={k}>
+              <IssueText i={i} differenceCents={d} />
+              {(i.kind === 'excluded' || i.kind === 'review' || i.kind === 'keptBoth') && (
+                <button className="link-button" onClick={() => onReview(i.line.id)}>
+                  {i.kind === 'review' ? 'Compare photos' : 'Review'}
+                </button>
+              )}
+              {i.kind === 'doubled' && canEdit && (
+                <span className="reconcile-issues__actions">
+                  {i.lines.map((l, n) => (
+                    <button key={l.id} className="link-button" onClick={() => onOpenLine(l.id)}>
+                      Open {n === 0 ? 'first' : 'second'}
+                    </button>
+                  ))}
+                </span>
+              )}
+              {(i.kind === 'unread' || i.kind === 'gap') && (r.files?.length ?? 0) > 0 && (
+                <button className="link-button" onClick={onViewPhotos}>
+                  View photos
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {totalRows.length > 0 && (
+        <dl className="facts facts--quiet">
+          {totalRows.map(([k, v]) => (
+            <Fragment key={k}>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </Fragment>
+          ))}
+        </dl>
+      )}
+      {unallocated && <p className="muted">Tax and receipt discounts are kept as printed, not yet spread across items.</p>}
+      {r.subtotalCents === null && r.totalCents === null && canEdit && (
+        <button className="link-button" onClick={onEdit}>
+          Add the printed subtotal to check the lines
+        </button>
+      )}
+    </div>
+  );
+}
+
+function IssueText({ i, differenceCents: d }: { i: ReconcileIssue; differenceCents: number | null }) {
+  switch (i.kind) {
+    case 'excluded':
+      return (
+        <span>
+          {i.explains ? 'One potentially duplicated' : 'A'} {formatMoney(i.cents)} purchase{i.line.description ? ` (${i.line.description})` : ''} was set
+          aside as photographed twice {seamLabel(i.line.overlap?.seam)}.
+          {i.explains
+            ? i.together
+              ? ' Together with the other lines set aside, it makes up exactly the difference: check none was bought twice.'
+              : ' Its amount is exactly the difference: check it was not bought twice.'
+            : ''}
+        </span>
+      );
+    case 'review':
+      return (
+        <span>
+          {i.line.description || 'A line'} ({formatMoney(i.cents)}) {seamLabel(i.line.overlap?.seam)} may be a repeat or a second purchase, and is
+          counted twice for now.{i.explains ? ' Counting it once would match the printed amount.' : ''}
+        </span>
+      );
+    case 'keptBoth':
+      return (
+        <span>
+          {i.line.description || 'A line'} ({formatMoney(i.cents)}) was kept as a second purchase, and is exactly the extra
+          {d !== null ? ` ${formatMoney(-d)}` : ''}.
+        </span>
+      );
+    case 'unread':
+      return (
+        <span>
+          {i.from === i.to ? `Section ${i.from}` : `Sections ${i.from}–${i.to}`} couldn’t be read{i.why ? ` (${i.why})` : ''}, so lines there may be missing.
+          Add them as a page or with Add line.
+        </span>
+      );
+    case 'gap':
+      return (
+        <span>
+          Sections {i.upper} and {i.lower} don’t seem to overlap: a line between them may not have been photographed.
+        </span>
+      );
+    case 'unknownAmounts':
+      return <span>{plural(i.count, 'line')} without an amount, so the lines can’t be checked yet.</span>;
+    case 'doubled':
+      return (
+        <span>
+          <strong>{i.lines[0].description || 'A line'}</strong> appears twice at exactly the difference. If it was only bought once, delete one.
+        </span>
+      );
+  }
 }
 
 function ReceiptFile({ f, onOpen }: { f: StoredPhoto; onOpen: () => void }) {
@@ -565,11 +931,4 @@ function DeleteReceiptSheet({
       )}
     </Sheet>
   );
-}
-
-function stateLabel(l: ReceiptLine, st: ReturnType<typeof lineState>): string {
-  if (l.class === 'supplies') return 'Supplies';
-  if (l.class === 'personal') return 'Personal';
-  if (st === 'resolved') return 'Placed';
-  return st === 'partial' ? `${remainingUnits(l)} left` : 'To do';
 }

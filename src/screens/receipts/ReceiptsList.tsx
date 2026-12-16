@@ -1,20 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useInventory } from '../../data/InventoryProvider';
-import { addLines, createReceipt } from '../../data/receiptOps';
+import { addLines, createReceipt, newLineId } from '../../data/receiptOps';
+import { joinNotes, linesFromJoin, readingMeta } from '../../data/readingLines';
 import { formatMoney, lineTotal } from '../../domain/receipts';
 import { useAuth } from '../../lib/auth';
 import { StoredImage } from '../../media/StoredImage';
 import { CaptureButton } from '../../media/CaptureButton';
 import { type ProcessedImage } from '../../media/process';
-import { BATCH_SECTIONS, MAX_SECTIONS, readSections, readerStatus, readingFailureReason } from '../../media/readReceipt';
-import { readingIsEmpty, type ReadLine, type ReceiptReading } from '../../media/receiptReading';
+import { MAX_SECTIONS, planReading, readSections, readerStatus, readingFailureReason, type BatchedReading } from '../../media/readReceipt';
+import { readingIsEmpty, type ReceiptReading } from '../../media/receiptReading';
+import type { JoinedLine } from '../../media/overlap';
 import { useUploads } from '../../media/UploadsProvider';
 import { Sheet } from '../../ui/Sheet';
 import { Empty, Field } from '../../ui/controls';
 import { PageHeader } from '../../ui/PageHeader';
 import { Icon } from '../../components/Icon';
-import { formatDate } from '../../lib/format';
+import { formatDate, plural } from '../../lib/format';
 import { useAllLines, useReceipts } from './useReceipt';
 
 export function today(): string {
@@ -102,7 +104,9 @@ export function ReceiptsList() {
                 {r.status === 'complete' ? (
                   <span className="tag">Done</span>
                 ) : (
-                  <span className="tag tag--draft">{r.lineCount ? `${r.openLines} to finish` : 'No lines yet'}</span>
+                  <span className="tag tag--draft">
+                    {r.lineCount ? `${r.openTasks ?? r.openLines} to ${r.openTasks !== undefined ? 'catalog' : 'finish'}` : 'No lines yet'}
+                  </span>
                 )}
               </li>
             );
@@ -149,12 +153,13 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
   const [storeLocation, setStoreLocation] = useState('');
   const [date, setDate] = useState(today());
   const [totals, setTotals] = useState<Pick<ReceiptReading, 'subtotalCents' | 'discountCents' | 'taxCents' | 'totalCents'> | null>(null);
-  const [items, setItems] = useState<ReadLine[]>([]);
+  const [items, setItems] = useState<JoinedLine[]>([]);
   const [why, setWhy] = useState<string | null>(null);
   /** Batches done / total while a long receipt is read in parts. */
   const [progress, setProgress] = useState<{ done: number; of: number } | null>(null);
-  /** Notes about a long receipt's reading: sections that failed, lines read twice at a join. */
-  const [notes, setNotes] = useState<string[]>([]);
+  /** The reading, batch by batch: a failed batch can be retried on its own (brief §1). */
+  const [result, setResult] = useState<BatchedReading | null>(null);
+  const [retrying, setRetrying] = useState<number | null>(null);
   const [keepItems, setKeepItems] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -167,7 +172,7 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
 
   function clearReading() {
     setWhy(null);
-    setNotes([]);
+    setResult(null);
     setProgress(null);
     setRead('none');
     setRetailer('');
@@ -195,6 +200,23 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
     if (!next.length) setStep('capture');
   }
 
+  /** Takes in a reading's result; store, place and date only fill fields still empty (a retry never overwrites Amanda's edits). */
+  function apply(res: BatchedReading, first: boolean) {
+    const r = res.reading;
+    setResult(res);
+    if (readingIsEmpty(r)) {
+      setRead('failed');
+      setWhy(res.failed[0]?.why ?? 'Nothing readable came back from the photo.');
+      return;
+    }
+    setRead('some');
+    if (r.retailer && (first || !retailer.trim())) setRetailer(r.retailer);
+    if (r.storeLocation && (first || !storeLocation.trim())) setStoreLocation(r.storeLocation);
+    if (r.date && first) setDate(r.date);
+    setItems(res.join.lines);
+    if (r.subtotalCents !== null || r.taxCents !== null || r.totalCents !== null || r.discountCents !== null) setTotals(r);
+  }
+
   async function readAll(list: Section[] = sections) {
     clearReading();
     if (reader === 'off') {
@@ -204,28 +226,14 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
     }
     setStep('reading');
     try {
-      const { reading: r, failed, seamRepeats } = await readSections(
-        list.map((x) => x.img),
-        'receipt',
-        (done, of) => setProgress(of > 1 ? { done, of } : null),
+      apply(
+        await readSections(
+          list.map((x) => x.img),
+          'receipt',
+          (done, of) => setProgress(of > 1 ? { done, of } : null),
+        ),
+        true,
       );
-      setNotes([
-        ...failed.map((f) => `Sections ${f.from}–${f.to} couldn’t be read (${f.why}). Add those lines by hand or as a page after saving.`),
-        ...(seamRepeats
-          ? [`${seamRepeats} line${seamRepeats === 1 ? ' was' : 's were'} read twice where photos overlapped and ${seamRepeats === 1 ? 'is' : 'are'} listed once. Check against the receipt if the total looks off.`]
-          : []),
-      ]);
-      if (readingIsEmpty(r)) {
-        setRead('failed');
-        setWhy('Nothing readable came back from the photo.');
-      } else {
-        setRead('some');
-        if (r.retailer) setRetailer(r.retailer);
-        if (r.storeLocation) setStoreLocation(r.storeLocation);
-        if (r.date) setDate(r.date);
-        setItems(r.items);
-        if (r.subtotalCents !== null || r.taxCents !== null || r.totalCents !== null || r.discountCents !== null) setTotals(r);
-      }
     } catch (e) {
       console.warn('Receipt reading failed', e);
       setRead('failed');
@@ -234,14 +242,37 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
     setStep('review');
   }
 
+  /** Reads one failed batch again from the photos already taken; the batches that worked are kept as read. */
+  async function retry(index: number) {
+    if (!result) return;
+    setRetrying(index);
+    try {
+      apply(await readSections(sections.map((x) => x.img), 'receipt', undefined, { previous: result.batches, only: [index] }), false);
+    } catch (e) {
+      console.warn('Retry failed', e);
+    }
+    setRetrying(null);
+  }
+
   async function create() {
     if (!db || !retailer.trim()) return;
     setBusy(true);
     setError(null);
     let id: string;
+    // Page ids are made now so each line can point at the photo it was read from.
+    const fileIds = sections.map(() => crypto.randomUUID());
     try {
       id = await createReceipt(db, { retailer, storeLocation, date: date || null, ...(totals ?? {}) });
-      if (keepItems && items.length) await addLines(db, id, items);
+      if (keepItems && result && items.length) {
+        const rid = id;
+        const { lines } = linesFromJoin(result.join, {
+          newId: () => newLineId(db, rid),
+          fileIdFor: (sec) => (sec ? (fileIds[sec - 1] ?? null) : null),
+        });
+        await addLines(db, id, lines, 1, { reading: readingMeta(result.join, result.failed, sections.length, null) });
+      } else if (result?.failed.length) {
+        await addLines(db, id, [], 1, { reading: readingMeta(result.join, result.failed, sections.length, null) });
+      }
     } catch (e) {
       setBusy(false);
       setError((e as Error).message || 'Couldn’t save the receipt. Try again.');
@@ -249,8 +280,8 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
     }
     if (queue) {
       // In order, so the pages keep the receipt's top-to-bottom order.
-      for (const x of sections)
-        await queue.enqueue({ kind: 'receipt', docId: id, receipt: { date: date || '', retailer: retailer.trim() } }, x.img, 'append');
+      for (const [i, x] of sections.entries())
+        await queue.enqueue({ kind: 'receipt', docId: id, receipt: { date: date || '', retailer: retailer.trim() } }, x.img, 'append', fileIds[i]);
     }
     navigate(`/receipts/${id}`);
   }
@@ -343,9 +374,9 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
               That’s the most for one receipt before saving. Add any remaining part as a page after saving.
             </p>
           )}
-          {n > BATCH_SECTIONS && (
+          {n > 1 && planReading(sections.map((x) => x.img)).length > 1 && (
             <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
-              Read in {Math.ceil(n / BATCH_SECTIONS)} parts, then joined in order.
+              Read in {planReading(sections.map((x) => x.img)).length} parts, then joined in order.
             </p>
           )}
         </>
@@ -373,11 +404,7 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
                 {read === 'some' && 'Read from the receipt. Check each field before saving.'}
                 {read === 'failed' && 'Couldn’t read this one. Fill in the store and date.'}
                 {read === 'failed' && why && <span className="read-why">Reason: {why}</span>}
-                {notes.map((t, i) => (
-                  <span key={i} className="read-why">
-                    {t}
-                  </span>
-                ))}
+                {result && <ReadingNotes res={result} retrying={retrying} onRetry={(i) => void retry(i)} />}
                 {read === 'off' && `${n > 1 ? 'Photos' : 'Photo'} ready. Fill in the store and date.`}
               </p>
             </>
@@ -414,22 +441,12 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
           {items.length > 0 && (
             <div className="field">
               <label className="check">
-                <input type="checkbox" checked={keepItems} onChange={(e) => setKeepItems(e.target.checked)} /> Add the {items.length} line
-                {items.length === 1 ? '' : 's'} read from the receipt
+                <input type="checkbox" checked={keepItems} onChange={(e) => setKeepItems(e.target.checked)} /> Add the{' '}
+                {plural(items.filter((l) => !l.excluded).length, 'line')} read from the receipt
               </label>
               {keepItems && (
                 <>
-                  <ul className="read-lines" aria-label="Lines read from the receipt">
-                    {items.map((l, i) => (
-                      <li key={i}>
-                        <span>
-                          {l.purchaseQty > 1 ? `${l.purchaseQty} × ` : ''}
-                          {l.description}
-                        </span>
-                        <span>{formatMoney(lineTotal(l))}</span>
-                      </li>
-                    ))}
-                  </ul>
+                  <ReadLinesList items={items} />
                   <p className="muted reading__totals">
                     Each line is a single piece per unit bought. Open a pack’s line to set how many pieces it holds.
                   </p>
@@ -445,5 +462,55 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
         </>
       )}
     </Sheet>
+  );
+}
+
+/** What a reading of several photos left to know: batches to retry, overlaps counted once or to check (brief §1–2). */
+export function ReadingNotes({ res, retrying, onRetry }: { res: BatchedReading; retrying: number | null; onRetry: (index: number) => void }) {
+  const { countedOnce, toReview } = joinNotes(res.join);
+  return (
+    <>
+      {res.failed.map((f) => (
+        <span key={f.index} className="read-why read-retry">
+          <span>
+            {f.from === f.to ? `Section ${f.from}` : `Sections ${f.from}–${f.to}`} couldn’t be read ({f.why}).
+          </span>
+          <button type="button" className="btn btn--small btn--quiet" disabled={retrying !== null} onClick={() => onRetry(f.index)}>
+            {retrying === f.index ? 'Reading…' : 'Try again'}
+          </button>
+        </span>
+      ))}
+      {countedOnce > 0 && (
+        <span className="read-why">
+          {countedOnce === 1 ? 'One line was' : `${countedOnce} lines were`} photographed twice where sections overlap and{' '}
+          {countedOnce === 1 ? 'is' : 'are'} counted once. Both readings are kept on the receipt.
+        </span>
+      )}
+      {toReview > 0 && (
+        <span className="read-why">
+          {toReview === 1 ? 'One line' : `${toReview} lines`} at a photo join may be a repeat or a second purchase. You’ll choose on the
+          receipt.
+        </span>
+      )}
+    </>
+  );
+}
+
+/** Lines as read, with repeats set aside and possible repeats marked. */
+export function ReadLinesList({ items }: { items: JoinedLine[] }) {
+  return (
+    <ul className="read-lines" aria-label="Lines read from the receipt">
+      {items.map((l, i) => (
+        <li key={i} className={l.excluded ? 'read-lines__excluded' : l.pair?.state === 'review' ? 'read-lines__review' : undefined}>
+          <span>
+            {l.purchaseQty > 1 ? `${l.purchaseQty} × ` : ''}
+            {l.description}
+            {l.excluded && <span className="muted"> · photographed twice, counted once</span>}
+            {!l.excluded && l.pair?.state === 'review' && <span className="read-lines__flag"> · repeat or second purchase?</span>}
+          </span>
+          <span>{formatMoney(lineTotal(l))}</span>
+        </li>
+      ))}
+    </ul>
   );
 }

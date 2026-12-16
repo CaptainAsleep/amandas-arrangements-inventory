@@ -24,6 +24,15 @@ export interface ReadLine {
   actualPriceCents: number | null;
   lineDiscountCents: number | null;
   lineTotalCents: number | null;
+  /**
+   * Where the reading came from: the photo (1-based, across the whole receipt)
+   * and the line's place in it, top to bottom. Used to tell a line seen in two
+   * overlapping photos from two real purchases of the same thing.
+   */
+  section?: number | null;
+  pos?: number | null;
+  /** The line is cut off by the photo's top or bottom edge, so only part of it was readable. */
+  cutOff?: 'top' | 'bottom' | null;
 }
 
 export const EMPTY_READING: ReceiptReading = {
@@ -119,7 +128,11 @@ export function normalizeItems(v: unknown): ReadLine[] {
     if (discount && actual !== null && discount >= actual * purchaseQty) discount = null;
     // A coupon printed under the item, with the line amount printed before it: let the app take the coupon off.
     const lineTotalCents = discount && total !== null && actual !== null && total === actual * purchaseQty ? null : total;
+    const sec = typeof it.section === 'number' ? it.section : Number.parseInt(String(it.section ?? ''), 10);
+    const edge = typeof it.cutOff === 'string' ? it.cutOff.toLowerCase() : '';
     out.push({
+      ...(Number.isInteger(sec) && sec > 0 && sec < 100 ? { section: sec } : {}),
+      ...(edge === 'top' || edge === 'bottom' ? { cutOff: edge as 'top' | 'bottom' } : {}),
       itemNumber: text(it.itemNumber, 40) ?? '',
       description: tidyName(description) ?? description,
       purchaseQty,
@@ -136,79 +149,6 @@ export function readingIsEmpty(r: ReceiptReading): boolean {
   return r.items.length === 0 && Object.entries(r).every(([k, v]) => k === 'items' || v === null);
 }
 
-/** What's already on the receipt, for spotting lines read twice. */
-export interface ExistingLine {
-  itemNumber: string;
-  description: string;
-  lineTotalCents: number | null;
-  actualPriceCents: number | null;
-  purchaseQty: number;
-}
-
-function amount(l: { lineTotalCents: number | null; actualPriceCents: number | null; purchaseQty: number }): number | null {
-  return l.lineTotalCents ?? (l.actualPriceCents === null ? null : l.actualPriceCents * l.purchaseQty);
-}
-const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
-
-/**
- * Marks read lines that look like ones already on the receipt (same item number,
- * or same description and amount). They're shown unticked rather than dropped:
- * a store can print the same item twice when it was rung up twice.
- */
-export function markDuplicates(read: ReadLine[], existing: ExistingLine[]): { line: ReadLine; duplicate: boolean }[] {
-  const pool = [...existing];
-  return read.map((line) => {
-    const i = pool.findIndex((e) =>
-      line.itemNumber && e.itemNumber
-        ? norm(line.itemNumber) === norm(e.itemNumber)
-        : norm(line.description) === norm(e.description) && amount(line) === amount(e),
-    );
-    if (i >= 0) pool.splice(i, 1); // each existing line can only explain one read line
-    return { line, duplicate: i >= 0 };
-  });
-}
-
-const lineKey = (l: ReadLine) => `${norm(l.itemNumber)}|${norm(l.description)}|${l.purchaseQty}|${amount(l) ?? ''}`;
-
-/** Most lines one join between neighboring photos can repeat. */
-const MAX_SEAM = 6;
-
-/**
- * Joins readings of consecutive batches of one long receipt's photos.
- * Neighboring photos overlap, so the last lines of one batch can come back as
- * the first lines of the next: the longest run that ends one batch and starts
- * the next (up to a few lines) is kept once. Store, place and date come from
- * the first batch that has them; totals from the last (they print at the bottom).
- */
-export function mergeBatches(batches: ReceiptReading[]): { reading: ReceiptReading; seamRepeats: number } {
-  let items: ReadLine[] = [];
-  let seamRepeats = 0;
-  for (const b of batches) {
-    let k = Math.min(MAX_SEAM, items.length, b.items.length);
-    for (; k > 0; k--) {
-      const tail = items.slice(items.length - k).map(lineKey);
-      if (b.items.slice(0, k).every((l, i) => lineKey(l) === tail[i])) break;
-    }
-    seamRepeats += k;
-    items = items.concat(b.items.slice(k));
-  }
-  const first = <K extends keyof ReceiptReading>(key: K) => batches.find((b) => b[key] !== null)?.[key] ?? null;
-  const last = <K extends keyof ReceiptReading>(key: K) => [...batches].reverse().find((b) => b[key] !== null)?.[key] ?? null;
-  return {
-    reading: {
-      retailer: first('retailer') as string | null,
-      storeLocation: first('storeLocation') as string | null,
-      date: first('date') as string | null,
-      subtotalCents: last('subtotalCents') as number | null,
-      discountCents: last('discountCents') as number | null,
-      taxCents: last('taxCents') as number | null,
-      totalCents: last('totalCents') as number | null,
-      items,
-    },
-    seamRepeats,
-  };
-}
-
 /** Splits n photos into consecutive batches of at most `size`, as even as possible (7 → 4 + 3). */
 export function batchRanges(n: number, size: number): [number, number][] {
   const count = Math.ceil(n / size);
@@ -219,5 +159,32 @@ export function batchRanges(n: number, size: number): [number, number][] {
     out.push([start, start + len]);
     start += len;
   }
+  return out;
+}
+
+/**
+ * Splits photos into consecutive batches by count AND by the size of the
+ * request they make. `bytes` is each photo's estimated reading size. A batch
+ * holds at most `maxSections` photos and, where it can, no more than `budget`
+ * bytes; batches are kept about even (7 → 4 + 3). A single photo larger than the
+ * budget goes on its own and is made smaller when it's read.
+ */
+export function planBatches(bytes: number[], maxSections: number, budget: number): [number, number][] {
+  const n = bytes.length;
+  if (!n) return [];
+  const target = Math.ceil(n / Math.ceil(n / maxSections));
+  const out: [number, number][] = [];
+  let start = 0;
+  let size = 0;
+  for (let i = 0; i < n; i++) {
+    const b = bytes[i]!;
+    if (i > start && (i - start >= target || size + b > budget)) {
+      out.push([start, i]);
+      start = i;
+      size = 0;
+    }
+    size += b;
+  }
+  out.push([start, n]);
   return out;
 }

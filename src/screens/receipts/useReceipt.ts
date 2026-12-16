@@ -3,6 +3,7 @@ import { collection, collectionGroup, doc, onSnapshot } from 'firebase/firestore
 import type { Firestore } from 'firebase/firestore';
 import type { ReceiptLine } from '../../domain/receipts';
 import type { ReceiptDoc } from '../../data/receiptOps';
+import type { StoreSetting, StoredTask } from '../../domain/tasks';
 
 export function useReceipts(db: Firestore | null) {
   const [rows, setRows] = useState<ReceiptDoc[] | null>(null);
@@ -56,4 +57,32 @@ export function useReceipt(db: Firestore | null, id: string | undefined) {
     };
   }, [db, id]);
   return { receipt, lines };
+}
+
+/** The receipt's stored cataloging tasks (combined and split; brief §7–8). */
+export function useStoredTasks(db: Firestore | null, id: string | undefined) {
+  const [tasks, setTasks] = useState<StoredTask[]>([]);
+  useEffect(() => {
+    if (!db || !id) return;
+    return onSnapshot(
+      collection(db, 'receipts', id, 'tasks'),
+      (s) => setTasks(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<StoredTask, 'id'>) }))),
+      () => undefined,
+    );
+  }, [db, id]);
+  return tasks;
+}
+
+/** What each store's printed item numbers mean (settings/stores; brief §6). */
+export function useStoreSettings(db: Firestore | null) {
+  const [stores, setStores] = useState<Record<string, StoreSetting>>({});
+  useEffect(() => {
+    if (!db) return;
+    return onSnapshot(
+      doc(db, 'settings', 'stores'),
+      (s) => setStores(((s.exists() ? s.get('stores') : null) as Record<string, StoreSetting> | null) ?? {}),
+      () => undefined,
+    );
+  }, [db]);
+  return stores;
 }

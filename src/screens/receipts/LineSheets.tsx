@@ -1,19 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useInventory } from '../../data/InventoryProvider';
 import { locationName, type Product } from '../../data/model';
-import {
-  classifyLine,
-  deleteLine,
-  matchLineToStock,
-  placeFromLine,
-  addLine,
-  undoLine,
-  updateLine,
-  type Placement,
-  type ReceiptDoc,
-} from '../../data/receiptOps';
+import { deleteLine, addLine, updateLine, type Placement, type ReceiptDoc } from '../../data/receiptOps';
+import { classifyTask, matchTaskToStock, placeFromTask, separateTask, splitTask, undoTask } from '../../data/taskOps';
 import { noteToteChange, updateLocation } from '../../data/ops';
-import { formatMoney, lineTotal, parseMoney, remainingUnits, unitCost, type LineClass, type ReceiptLine } from '../../domain/receipts';
+import { formatMoney, lineTotal, needsOverlapReview, parseMoney, unitCost, type ReceiptLine } from '../../domain/receipts';
+import { storeSetting, type CatalogTask, type StoredTask } from '../../domain/tasks';
+import { plural } from '../../lib/format';
 import { createProduct, newOpId, UndoBlocked } from '../../domain/stock';
 import { STATUSES, STATUS_LABELS, type Status } from '../../domain/types';
 import { useActor } from '../../lib/auth';
@@ -23,7 +16,7 @@ import type { ProcessedImage } from '../../media/process';
 import { ProductPicker, ProductStrip } from '../../ui/ProductPicker';
 import { StoredImage } from '../../media/StoredImage';
 import { itemNumberMatches, nameMatches } from '../../domain/matching';
-import { useAllLines, useReceipts } from './useReceipt';
+import { useAllLines, useReceipts, useStoreSettings } from './useReceipt';
 import { Sheet } from '../../ui/Sheet';
 import { Field, QtyStepper } from '../../ui/controls';
 import { LocationSelect } from '../../ui/pickers';
@@ -35,11 +28,14 @@ export function LineEditSheet({
   receiptId,
   seq,
   line,
+  inSplit = false,
   onClose,
 }: {
   receiptId: string;
   seq: number;
   line?: ReceiptLine;
+  /** The line is split into portions: its usable pieces can't change until the split is separated. */
+  inSplit?: boolean;
   onClose: () => void;
 }) {
   const { db } = useInventory();
@@ -73,6 +69,7 @@ export function LineEditSheet({
     if (Object.values(money).some((v) => Number.isNaN(v))) return setError('Check the amounts: numbers only, like 11.99.');
     if (!f.description.trim()) return setError('Describe the line as printed.');
     if (units < recorded) return setError(`${recorded} pieces are already placed; usable pieces can’t be fewer.`);
+    if (inSplit && line && units !== line.expectedUnits) return setError('This line is split into different items. Separate the split before changing its pieces.');
     setBusy(true);
     const data = { description: f.description.trim(), itemNumber: f.itemNumber.trim(), purchaseQty: qty, expectedUnits: units, ...money };
     if (line) await updateLine(db, receiptId, line.id, data);
@@ -159,82 +156,195 @@ export function LineEditSheet({
   );
 }
 
-// ---------- work a line ----------
+// ---------- work a cataloging task ----------
 
-type Mode = 'menu' | 'new' | 'existing' | 'match' | 'edit' | 'undo';
+type Mode = 'menu' | 'new' | 'existing' | 'match' | 'undo' | 'split' | { edit: string };
 
-/** What the receipt says about a line, kept in view while Amanda works (Dec 15 §2). */
-function Printed({ line, onUse }: { line: ReceiptLine; onUse?: () => void }) {
+/** What the receipt says, kept in view while Amanda works (Dec 15 §2): one line as printed, or a task's totals. */
+function Printed({ task, onUse }: { task: CatalogTask; onUse?: () => void }) {
+  const line = task.lines[0]!;
+  if (task.kind === 'line') {
+    return (
+      <p className="printed">
+        <span className="printed__label">On the receipt</span>
+        <span className="printed__text">
+          {line.description || '(no description)'}
+          {line.itemNumber ? ` · #${line.itemNumber}` : ''}
+        </span>
+        <span className="printed__meta">
+          {line.purchaseQty} × {formatMoney(line.actualPriceCents)}
+          {line.regularPriceCents ? ` (reg. ${formatMoney(line.regularPriceCents)})` : ''} = {formatMoney(lineTotal(line))}
+        </span>
+        {onUse && line.description && (
+          <button type="button" className="link-button printed__use" onClick={onUse}>
+            Use as name
+          </button>
+        )}
+      </p>
+    );
+  }
   return (
-    <p className="printed">
-      <span className="printed__label">On the receipt</span>
+    <div className="printed">
+      <span className="printed__label">
+        {task.kind === 'split' ? `Part of a split${task.label ? ` · ${task.label}` : ''}` : task.kind === 'auto' ? 'Combined from the receipt' : 'Combined by you'}
+      </span>
       <span className="printed__text">
-        {line.description || '(no description)'}
-        {line.itemNumber ? ` · #${line.itemNumber}` : ''}
+        {task.description || '(no description)'}
+        {skuOf(task) ? ` · #${skuOf(task)}` : ''}
       </span>
-      <span className="printed__meta">
-        {line.purchaseQty} × {formatMoney(line.actualPriceCents)}
-        {line.regularPriceCents ? ` (reg. ${formatMoney(line.regularPriceCents)})` : ''} = {formatMoney(lineTotal(line))}
-      </span>
-      {onUse && line.description && (
+      <span className="printed__meta">{taskMeta(task)}</span>
+      <TaskLines task={task} />
+      {onUse && task.description && (
         <button type="button" className="link-button printed__use" onClick={onUse}>
           Use as name
         </button>
       )}
-    </p>
+    </div>
   );
+}
+
+/** The receipt lines underneath a task, with their own figures (brief §5: expandable). */
+export function TaskLines({ task, onEdit }: { task: CatalogTask; onEdit?: (line: ReceiptLine) => void }) {
+  if (task.lines.length < 2 && task.kind !== 'split') return null;
+  return (
+    <details className="task-lines">
+      <summary>
+        {task.lines.length === 1 ? '1 receipt line' : `${task.lines.length} receipt lines`}
+      </summary>
+      <ul>
+        {task.lines.map((l) => (
+          <li key={l.id}>
+            <span>
+              {l.purchaseQty} × {formatMoney(l.actualPriceCents)}
+              {l.regularPriceCents ? ` (reg. ${formatMoney(l.regularPriceCents)})` : ''}
+              {l.lineDiscountCents ? ` − ${formatMoney(l.lineDiscountCents)}` : ''} = {formatMoney(lineTotal(l))}
+              {l.expectedUnits !== l.purchaseQty ? ` · ${l.expectedUnits} pieces` : ''}
+              <span className="muted"> · line {l.seq}{l.recordedUnits ? ` · ${l.recordedUnits} placed` : ''}</span>
+            </span>
+            {onEdit && (
+              <button type="button" className="text-btn" onClick={() => onEdit(l)}>
+                Edit
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+export function skuOf(task: CatalogTask): string {
+  const skus = new Set(task.lines.map((l) => l.itemNumber).filter(Boolean));
+  return skus.size === 1 ? [...skus][0]! : '';
+}
+
+/** "6 pieces · $4.68 total paid · $11.94 regular retail" */
+export function taskMeta(task: CatalogTask): string {
+  const parts: string[] = [];
+  if (task.kind === 'split') {
+    parts.push(`${task.units} of ${task.lines.reduce((n, l) => n + l.expectedUnits, 0)} pieces`);
+  } else parts.push(plural(task.units, 'piece'));
+  if (task.kind !== 'split') {
+    if (task.paidCents !== null) parts.push(`${formatMoney(task.paidCents)} total paid`);
+    if (task.regularCents !== null && task.regularCents !== task.paidCents) parts.push(`${formatMoney(task.regularCents)} regular retail`);
+  }
+  // The number of receipt lines is the expandable list's own label (TaskLines).
+  return parts.join(' · ');
 }
 
 /** Items this store's printed item number was recorded as before (never applied automatically). */
-function useLineMatches(receipt: ReceiptDoc, line: ReceiptLine) {
+function useLineMatches(receipt: ReceiptDoc, task: CatalogTask) {
   const { db, productById } = useInventory();
   const receipts = useReceipts(db);
   const lines = useAllLines(db);
-  return useMemo(
-    () => itemNumberMatches(line, receipt.retailer, receipts ?? [], lines, productById),
-    [line, receipt.retailer, receipts, lines, productById],
-  );
+  const stores = useStoreSettings(db);
+  const line = task.lines[0]!;
+  const mode = storeSetting(receipt.retailer, stores).itemNumbers;
+  return useMemo(() => {
+    // A department code says nothing about which product it was (brief §6): one quiet note, no suggestions.
+    if (mode === 'department') return { products: [], generic: Boolean(line.itemNumber) };
+    return itemNumberMatches(line, receipt.retailer, receipts ?? [], lines, productById);
+  }, [mode, line, receipt.retailer, receipts, lines, productById]);
 }
 
-export function LineSheet({ receipt, line, onClose }: { receipt: ReceiptDoc; line: ReceiptLine; onClose: () => void }) {
+export function TaskSheet({
+  receipt,
+  task,
+  stored,
+  onClose,
+  onReview,
+}: {
+  receipt: ReceiptDoc;
+  task: CatalogTask;
+  /** All the receipt's stored tasks (a split's siblings). */
+  stored: StoredTask[];
+  onClose: () => void;
+  /** Open the overlap comparison for one of the task's lines. */
+  onReview: (lineId: string) => void;
+}) {
   const { db, productById } = useInventory();
   const actor = useActor();
   const [mode, setMode] = useState<Mode>('menu');
   const [error, setError] = useState<string | null>(null);
-  const product = line.productId ? productById.get(line.productId) : undefined;
-  const left = remainingUnits(line);
-  const cost = unitCost(line);
+  const product = task.productIds.length ? productById.get(task.productIds[0]!) : undefined;
+  const left = task.remaining;
+  const line = task.lines[0]!;
+  const single = task.kind === 'line';
+  const reviewLine = task.lines.find(needsOverlapReview);
 
-  async function classify(cls: LineClass) {
-    if (!db) return;
+  async function run(f: () => Promise<unknown>, close = true) {
     try {
-      await classifyLine(db, receipt.id, line, cls);
-      onClose();
+      setError(null);
+      await f();
+      if (close) onClose();
     } catch (e) {
       setError((e as Error).message);
     }
   }
 
-  if (mode === 'edit') return <LineEditSheet receiptId={receipt.id} seq={line.seq} line={line} onClose={() => setMode('menu')} />;
+  if (typeof mode === 'object') {
+    const l = task.lines.find((x) => x.id === mode.edit);
+    if (l) return <LineEditSheet receiptId={receipt.id} seq={l.seq} line={l} inSplit={task.kind === 'split'} onClose={() => setMode('menu')} />;
+  }
   if ((mode === 'new' || mode === 'existing') && actor)
-    return <PlaceSheet key={mode} receipt={receipt} line={line} start={mode} onClose={onClose} onBack={() => setMode('menu')} />;
+    return <PlaceSheet key={mode} receipt={receipt} task={task} start={mode} onClose={onClose} onBack={() => setMode('menu')} />;
   if (mode === 'undo' && actor)
-    return <UndoSheet receipt={receipt} line={line} productName={product?.name} onClose={onClose} onBack={() => setMode('menu')} />;
+    return <UndoSheet receipt={receipt} task={task} productName={product?.name} onClose={onClose} onBack={() => setMode('menu')} />;
   if (mode === 'match' && actor)
-    return <MatchSheet receipt={receipt} line={line} onClose={onClose} onBack={() => setMode('menu')} onPlaceRest={() => setMode('new')} />;
+    return <MatchSheet receipt={receipt} task={task} onClose={onClose} onBack={() => setMode('menu')} onPlaceRest={() => setMode('new')} />;
+  if (mode === 'split') return <SplitSheet receipt={receipt} task={task} onClose={onClose} onBack={() => setMode('menu')} />;
 
-  const pieces = `${left} piece${left === 1 ? '' : 's'}`;
+  const pieces = plural(left, 'piece');
+  const title = taskTitle(task, product?.name);
   return (
-    <Sheet title={product?.name ?? (line.description || 'Line')} open onClose={onClose}>
-      <Printed line={line} />
-      {line.class === 'inventory' && (
+    <Sheet title={title} open onClose={onClose}>
+      <Printed task={task} />
+      {task.cls === 'inventory' && (
         <p className="muted" style={{ margin: 0 }}>
-          {line.expectedUnits} usable piece{line.expectedUnits === 1 ? '' : 's'}
-          {cost !== null ? ` at ${formatMoney(cost)} each` : ''}
-          {line.recordedUnits > 0 ? ` · ${line.recordedUnits} recorded, ${left} to go` : ''}
+          {plural(task.units, 'usable piece')}
+          {single && unitCost(line) !== null ? ` at ${formatMoney(unitCost(line))} each` : ''}
+          {!single && task.paidCents !== null && task.units > 0 && task.kind !== 'split'
+            ? ` · about ${formatMoney(Math.round(task.paidCents / task.units))} each on average`
+            : ''}
+          {task.recorded > 0 ? ` · ${task.recorded} recorded, ${left} to go` : ''}
         </p>
       )}
-      {actor && line.class === 'inventory' && left > 0 && (
+      {task.splitStale && (
+        <p className="notice notice--warn" style={{ margin: 0 }}>
+          The pieces on these lines changed after splitting. Separate the split and split it again.
+        </p>
+      )}
+      {reviewLine && (
+        <div className="notice notice--warn" style={{ margin: 0 }}>
+          <p style={{ margin: 0 }}>
+            A line here may be the same printed line read twice from overlapping photos. Decide before placing pieces.
+          </p>
+          <button className="btn btn--small" style={{ marginTop: '0.5rem' }} onClick={() => onReview(reviewLine.id)}>
+            Compare photos
+          </button>
+        </div>
+      )}
+      {actor && task.cls === 'inventory' && left > 0 && !reviewLine && (
         <div className="choices" role="group" aria-label="What is this?">
           <button className="choice" onClick={() => setMode('new')}>
             <strong>Add new item</strong>
@@ -250,47 +360,52 @@ export function LineSheet({ receipt, line, onClose }: { receipt: ReceiptDoc; lin
           </button>
         </div>
       )}
-      {actor && (
+      {actor && db && (
         <div className="more-actions" role="group" aria-label="Other actions">
-          {line.class === 'inventory' && line.recordedUnits === 0 && (
+          {task.cls === 'inventory' && task.recorded === 0 && task.kind !== 'split' && (
             <>
-              <button className="text-btn" onClick={() => void classify('supplies')}>
+              <button className="text-btn" onClick={() => void run(() => classifyTask(db, receipt.id, task, 'supplies'))}>
                 Supplies
               </button>
-              <button className="text-btn" onClick={() => void classify('personal')}>
+              <button className="text-btn" onClick={() => void run(() => classifyTask(db, receipt.id, task, 'personal'))}>
                 Personal
               </button>
             </>
           )}
-          {line.class !== 'inventory' && (
-            <button className="text-btn" onClick={() => void classify('inventory')}>
+          {task.cls !== 'inventory' && task.kind !== 'split' && (
+            <button className="text-btn" onClick={() => void run(() => classifyTask(db, receipt.id, task, 'inventory'))}>
               Back to Inventory
             </button>
           )}
-          {line.recordedUnits > 0 && (
+          {task.recorded > 0 && (
             <button className="text-btn" onClick={() => setMode('undo')}>
               Undo placed pieces
             </button>
           )}
-          <button className="text-btn" onClick={() => setMode('edit')}>
-            Edit line
-          </button>
-          {line.recordedUnits === 0 && (
-            <button
-              className="text-btn text-btn--danger"
-              onClick={() =>
-                db &&
-                void deleteLine(db, receipt.id, line)
-                  .then(onClose)
-                  .catch((e) => setError((e as Error).message))
-              }
-            >
+          {task.cls === 'inventory' && left >= 2 && !reviewLine && (
+            <button className="text-btn" onClick={() => setMode('split')}>
+              Split into different items
+            </button>
+          )}
+          {task.kind !== 'line' && (
+            <button className="text-btn" onClick={() => void run(() => separateTask(db, receipt, task, stored))}>
+              {task.kind === 'split' ? 'Undo the split' : 'Separate into receipt lines'}
+            </button>
+          )}
+          {single && (
+            <button className="text-btn" onClick={() => setMode({ edit: line.id })}>
+              Edit line
+            </button>
+          )}
+          {single && line.recordedUnits === 0 && (
+            <button className="text-btn text-btn--danger" onClick={() => void run(() => deleteLine(db, receipt.id, line))}>
               Delete line
             </button>
           )}
         </div>
       )}
-      {line.class === 'inventory' && line.recordedUnits === 0 && actor && (
+      {!single && actor && <TaskLines task={task} onEdit={(l) => setMode({ edit: l.id })} />}
+      {task.cls === 'inventory' && task.recorded === 0 && actor && task.kind !== 'split' && (
         <p className="muted more-actions__hint">Supplies: a business record, not decor. Personal: crossed off.</p>
       )}
       {error && <p className="form-error">{error}</p>}
@@ -298,17 +413,104 @@ export function LineSheet({ receipt, line, onClose }: { receipt: ReceiptDoc; lin
   );
 }
 
-// ---------- add pieces from a line: a new item, or more of an existing one ----------
+export function taskTitle(task: CatalogTask, productName?: string): string {
+  const base = productName ?? (task.description || 'Line');
+  return task.label ? `${base} · ${task.label}` : base;
+}
+
+// ---------- split a task into different items (§8) ----------
+
+function SplitSheet({ receipt, task, onClose, onBack }: { receipt: ReceiptDoc; task: CatalogTask; onClose: () => void; onBack: () => void }) {
+  const { db } = useInventory();
+  const total = task.remaining;
+  const [rows, setRows] = useState<{ units: number; label: string }[]>(() => [
+    { units: Math.ceil(total / 2), label: '' },
+    { units: Math.floor(total / 2), label: '' },
+  ]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const sum = rows.reduce((n, r) => n + r.units, 0);
+  const set = (i: number, patch: Partial<(typeof rows)[number]>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+
+  async function save() {
+    if (!db) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await splitTask(db, receipt.id, task, rows);
+      onClose();
+    } catch (e) {
+      setBusy(false);
+      setError((e as Error).message);
+    }
+  }
+
+  return (
+    <Sheet
+      title="Split into different items"
+      open
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn btn--quiet" disabled={busy} onClick={onBack}>
+            Back
+          </button>
+          <button className="btn" disabled={busy || sum !== total || rows.filter((r) => r.units > 0).length < 2} onClick={() => void save()}>
+            {busy ? 'Splitting…' : `Split into ${rows.filter((r) => r.units > 0).length}`}
+          </button>
+        </>
+      }
+    >
+      <Printed task={task} />
+      <p className="muted" style={{ margin: 0 }}>
+        {total} pieces to split. Each part becomes its own task to name, photograph, classify and place. The receipt line stays as printed.
+      </p>
+      {rows.map((r, i) => (
+        <div key={i} className="split-row">
+          <QtyStepper value={r.units} min={0} max={total} onChange={(n) => set(i, { units: n })} />
+          <input
+            type="text"
+            value={r.label}
+            onChange={(e) => set(i, { label: e.target.value })}
+            placeholder={i === 0 ? 'e.g. Red' : i === 1 ? 'e.g. Gold' : 'Note (optional)'}
+            aria-label={`Part ${i + 1} note`}
+          />
+          {rows.length > 2 && (
+            <button type="button" className="text-btn" aria-label={`Remove part ${i + 1}`} onClick={() => setRows(rows.filter((_, j) => j !== i))}>
+              ×
+            </button>
+          )}
+        </div>
+      ))}
+      <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
+        <button className="link-button" onClick={() => setRows([...rows, { units: Math.max(0, total - sum), label: '' }])}>
+          + Another item
+        </button>
+        {total <= 24 && (
+          <button className="link-button" onClick={() => setRows(Array.from({ length: total }, () => ({ units: 1, label: '' })))}>
+            One item per piece
+          </button>
+        )}
+      </div>
+      <p className={sum === total ? 'muted' : 'form-error'} style={{ margin: 0 }} role="status">
+        {sum === total ? `All ${total} pieces assigned.` : sum < total ? `${total - sum} not assigned yet.` : `${sum - total} too many.`}
+      </p>
+      {error && <p className="form-error">{error}</p>}
+    </Sheet>
+  );
+}
+
+// ---------- add pieces from a task: a new item, or more of an existing one ----------
 
 function PlaceSheet({
   receipt,
-  line,
+  task,
   start,
   onClose,
   onBack,
 }: {
   receipt: ReceiptDoc;
-  line: ReceiptLine;
+  task: CatalogTask;
   start: 'new' | 'existing';
   onClose: () => void;
   onBack: () => void;
@@ -316,8 +518,9 @@ function PlaceSheet({
   const { db, products, productById, locationById } = useInventory();
   const actor = useActor();
   const { queue } = useUploads();
-  const left = remainingUnits(line);
-  const matches = useLineMatches(receipt, line);
+  const left = task.remaining;
+  const line = task.lines[0]!;
+  const matches = useLineMatches(receipt, task);
   /** Which path Amanda is on; a name suggestion can switch "new" to "existing" without losing what she typed. */
   const [path, setPath] = useState<'new' | 'existing'>(start);
   const [product, setProduct] = useState<Product | null>(null);
@@ -347,15 +550,14 @@ function PlaceSheet({
           ? 'Choose a storage location.'
           : 'Choose a storage location for each group.'
         : total > left
-          ? `Only ${left} left on this line.`
+          ? `Only ${left} left to place.`
           : null;
 
   const name = path === 'existing' ? (product?.name ?? '') : draft.name.trim();
-  const usedBefore = [...new Set([...(line.productIds ?? []), ...(line.productId ? [line.productId] : [])])]
-    .map((id) => productById.get(id))
-    .filter((p): p is Product => Boolean(p));
+  const usedBefore = task.productIds.map((id) => productById.get(id)).filter((p): p is Product => Boolean(p));
   const suggestions = [...usedBefore, ...matches.products.filter((p) => !usedBefore.some((u) => u.id === p.id))];
   const typedMatches = path === 'new' ? nameMatches(draft.name, products).filter((p) => !suggestions.some((s) => s.id === p.id)) : [];
+  const sku = skuOf(task);
 
   function useExisting(p: Product) {
     setPath('existing');
@@ -377,7 +579,7 @@ function PlaceSheet({
         if (photo && queue) await queue.enqueue({ kind: 'product', docId: productId }, photo, 'replace');
       }
       if (!productId) throw new Error('Choose the item.');
-      await placeFromLine(db, actor, receipt, line, productId, rows);
+      await placeFromTask(db, actor, receipt, task, productId, rows);
       const used = [...new Set(filled.map((r) => r.locationId))];
       await Promise.all(used.map((id) => noteToteChange(db, id, { added: true })));
       setDone({ total, locations: used, name });
@@ -460,7 +662,7 @@ function PlaceSheet({
     <Sheet title={title} open onClose={onClose} footer={footer}>
       {picking && (
         <>
-          <Printed line={line} />
+          <Printed task={task} />
           <ProductPicker
             onPick={setProduct}
             label="Which item is it?"
@@ -480,10 +682,10 @@ function PlaceSheet({
             followSuggestion
             afterName={
               <>
-                <Printed line={line} onUse={() => setDraft({ ...draft, name: titleCase(line.description) })} />
-                {matches.generic && line.itemNumber && (
+                <Printed task={task} onUse={() => setDraft({ ...draft, name: titleCase(task.description) })} />
+                {matches.generic && sku && (
                   <p className="muted suggest__quiet">
-                    #{line.itemNumber} is a department number at {receipt.retailer}, used for many different items.
+                    #{sku} is a department number at {receipt.retailer}, used for many different items.
                   </p>
                 )}
                 <ProductStrip
@@ -518,7 +720,7 @@ function PlaceSheet({
                 </span>
                 {/* One receipt line can supply several items (v1.1 §5): a mixed pack split by color, size or finish. */}
                 <button type="button" className="link-button" onClick={() => setProduct(null)}>
-                  {line.recordedUnits > 0 ? 'a different item' : 'change'}
+                  {task.recorded > 0 ? 'a different item' : 'change'}
                 </button>
               </div>
             )
@@ -564,25 +766,25 @@ function PlaceSheet({
   );
 }
 
-// ---------- link a line to pieces counted before the receipt ----------
+// ---------- link a task to pieces counted before the receipt ----------
 
 function MatchSheet({
   receipt,
-  line,
+  task,
   onClose,
   onBack,
   onPlaceRest,
 }: {
   receipt: ReceiptDoc;
-  line: ReceiptLine;
+  task: CatalogTask;
   onClose: () => void;
   onBack: () => void;
   onPlaceRest: () => void;
 }) {
   const { db } = useInventory();
   const actor = useActor();
-  const left = remainingUnits(line);
-  const matches = useLineMatches(receipt, line);
+  const left = task.remaining;
+  const matches = useLineMatches(receipt, task);
   const [product, setProduct] = useState<Product | null>(null);
   const [units, setUnits] = useState(left);
   const [busy, setBusy] = useState(false);
@@ -598,7 +800,7 @@ function MatchSheet({
     setBusy(true);
     setError(null);
     try {
-      setResult(await matchLineToStock(db, actor, receipt, line, product.id, units));
+      setResult(await matchTaskToStock(db, actor, receipt, task, product.id, units));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -661,13 +863,18 @@ function MatchSheet({
         </>
       }
     >
-      <Printed line={line} />
+      <Printed task={task} />
       <p className="muted" style={{ margin: 0 }}>
         For pieces you counted in a tote or staging area before this receipt turned up. They gain this receipt’s store, date and price; no
         pieces are added.
       </p>
       {!product ? (
-        <ProductPicker onPick={setProduct} label="Which item are they?" suggested={matches.products} suggestedLabel={`Recorded before at ${receipt.retailer} as #${line.itemNumber}`} />
+        <ProductPicker
+          onPick={setProduct}
+          label="Which item are they?"
+          suggested={matches.products}
+          suggestedLabel={`Recorded before at ${receipt.retailer} as #${task.lines[0]!.itemNumber}`}
+        />
       ) : (
         <>
           <div className="chosen-item">
@@ -677,7 +884,7 @@ function MatchSheet({
               <span className="muted"> · {product.ownedQty} owned</span>
             </span>
           </div>
-          <Field label="Pieces from this line">
+          <Field label="Pieces from this task">
             <QtyStepper value={units} max={left} onChange={setUnits} />
           </Field>
         </>
@@ -699,17 +906,17 @@ function PreviewImg({ blob }: { blob: Blob }) {
   return <img className="hero-photo" src={url} alt="New item" style={{ maxHeight: 220 }} />;
 }
 
-// ---------- undo what a line placed or matched ----------
+// ---------- undo what a task placed or matched ----------
 
 function UndoSheet({
   receipt,
-  line,
+  task,
   productName,
   onClose,
   onBack,
 }: {
   receipt: ReceiptDoc;
-  line: ReceiptLine;
+  task: CatalogTask;
   productName?: string;
   onClose: () => void;
   onBack: () => void;
@@ -718,13 +925,14 @@ function UndoSheet({
   const actor = useActor();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const n = task.recorded;
 
   async function undo() {
     if (!db || !actor) return;
     setBusy(true);
     setError(null);
     try {
-      await undoLine(db, actor, receipt.id, line);
+      await undoTask(db, actor, receipt.id, task);
       onClose();
     } catch (e) {
       setBusy(false);
@@ -748,16 +956,15 @@ function UndoSheet({
             Back
           </button>
           <button className="btn btn--danger" disabled={busy} onClick={() => void undo()}>
-            {busy ? 'Undoing…' : `Undo ${line.recordedUnits} piece${line.recordedUnits === 1 ? '' : 's'}`}
+            {busy ? 'Undoing…' : `Undo ${plural(n, 'piece')}`}
           </button>
         </>
       }
     >
       <p style={{ margin: 0 }}>
-        Takes the {line.recordedUnits} piece{line.recordedUnits === 1 ? '' : 's'} recorded from{' '}
-        <strong>{line.description || 'this line'}</strong>
-        {productName && productName !== line.description ? ` (${productName})` : ''} back out of inventory, so the line can be fixed and
-        placed again or deleted.
+        Takes the {plural(n, 'piece')} recorded from <strong>{taskTitle(task)}</strong>
+        {productName && productName !== task.description ? ` (${productName})` : ''} back out of inventory, so{' '}
+        {task.lines.length > 1 ? 'the lines' : 'the line'} can be fixed and placed again or deleted.
       </p>
       <p className="muted" style={{ margin: 0 }}>
         Pieces placed in totes or staging leave those spots. Pieces matched to stock already cataloged stay put and go back to unknown

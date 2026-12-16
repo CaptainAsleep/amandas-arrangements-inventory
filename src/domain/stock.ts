@@ -203,6 +203,8 @@ export interface AcquisitionInput {
   retailer?: string | null;
   receiptId?: string | null;
   lineId?: string | null;
+  /** The cataloging task the pieces were recorded through, when it was a split portion. */
+  taskId?: string | null;
 }
 
 export interface AddStockInput {
@@ -256,6 +258,7 @@ export async function addStock(db: Firestore, actor: Actor, input: AddStockInput
     retailer: acq.retailer ?? null,
     receiptId: acq.receiptId ?? null,
     lineId: acq.lineId ?? null,
+    ...(acq.taskId ? { taskId: acq.taskId } : {}),
     seq: Date.now(),
     lastOp: opId,
   });
@@ -411,6 +414,7 @@ export interface MatchReceiptInput {
   units: number;
   receiptId: string;
   lineId: string;
+  taskId?: string | null;
   retailer?: string | null;
   acquiredOn: string | null;
   cost: Cost;
@@ -466,6 +470,7 @@ export async function matchReceipt(db: Firestore, actor: Actor, input: MatchRece
     retailer: input.retailer ?? null,
     receiptId: input.receiptId,
     lineId: input.lineId,
+    ...(input.taskId ? { taskId: input.taskId } : {}),
     seq: Date.now(),
     lastOp: opId,
   };
@@ -584,7 +589,7 @@ export async function undoReceiptLot(db: Firestore, actor: Actor, input: UndoLot
     updated = lots.map((l) => (l.id === input.lotId ? { ...l, units: 0 } : l));
   } else {
     writeMovement(db, batch, opId, actor, 'undo', { productId, qty: plan.units, undoes: input.lotId });
-    const back = { source: 'unknown' as const, cost: { state: 'unknown' as const }, acquiredOn: null, retailer: null, receiptId: null, lineId: null };
+    const back = { source: 'unknown' as const, cost: { state: 'unknown' as const }, acquiredOn: null, retailer: null, receiptId: null, lineId: null, taskId: null };
     batch.update(lotRef, { ...back, undoneBy: opId, lastOp: opId });
     updated = lots.map((l) => (l.id === input.lotId ? { ...l, ...back } : l));
   }

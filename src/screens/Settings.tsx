@@ -22,6 +22,12 @@ export function Settings() {
           </Link>
         </li>
         <li>
+          <Link to="/settings/stores">
+            <strong>Stores</strong>
+            <span className="muted">How each store prints item numbers, for combining receipt lines.</span>
+          </Link>
+        </li>
+        <li>
           <Link to="/settings/photo-check">
             <strong>Photo check</strong>
             <span className="muted">Try the camera, photo sizes and saving on this device.</span>

@@ -11,8 +11,10 @@
 import { AgentPlatformBackend, getAI, getGenerativeModel, Schema } from 'firebase/ai';
 import { getFirebase } from '../lib/firebase';
 import { useEmulator } from '../lib/env';
-import { EMPTY_READING, batchRanges, mergeBatches, normalizeReading, type ReceiptReading } from './receiptReading';
+import { EMPTY_READING, normalizeReading, planBatches, type ReadLine, type ReceiptReading } from './receiptReading';
+import { bySection, joinSections, type Comparable, type JoinResult, type SectionLines } from './overlap';
 import { readingImages, type ProcessedImage } from './process';
+import { READING_BUDGET_BYTES, readingPixelsFor } from './sizing';
 
 // Flash-Lite skipped line items and dates on denser receipts in live tests; Flash read them all (~7s).
 const MODEL = 'gemini-3.8-flash';
@@ -47,7 +49,8 @@ const schema = Schema.object({
     tax: Schema.number({ description: 'Sales tax in dollars', nullable: true }),
     total: Schema.number({ description: 'Amount paid in dollars', nullable: true }),
     items: Schema.array({
-      description: 'Every purchased item line, in printed order. Not subtotal, tax, total, payment or coupon summary lines.',
+      description:
+        'Every purchased item line, photo by photo, top to bottom. Not subtotal, tax, total, payment or coupon summary lines.',
       items: Schema.object({
         properties: {
           itemNumber: Schema.string({ description: 'SKU, UPC or item number printed for the item', nullable: true }),
@@ -60,6 +63,11 @@ const schema = Schema.object({
             nullable: true,
           }),
           lineTotal: Schema.number({ description: 'Amount printed for this line in dollars', nullable: true }),
+          section: Schema.integer({ description: 'Number of the photo this line is in, counting from 1', nullable: true }),
+          cutOff: Schema.string({
+            description: '"top" or "bottom" if the line is cut off by that edge of the photo, otherwise null',
+            nullable: true,
+          }),
         },
       }),
     }),
@@ -75,21 +83,34 @@ Use discount only for an amount subtracted after the line amount, such as a coup
 If a receipt prints only a department code and department name for an item, use those as the item number and description.
 Use null for anything you can't read clearly rather than guessing. Dates must be YYYY-MM-DD.`;
 
-/** Instructions for one reading; exported for tests. */
+/**
+ * Instructions for one reading; exported for tests. Photos of a long receipt
+ * are read photo by photo WITHOUT removing repeats: the app joins neighboring
+ * photos itself, where it can tell a line photographed twice from an item
+ * bought twice (brief §2).
+ */
 export function promptFor(parts: number, mode: 'receipt' | 'page', isPdf: boolean): string {
+  const photos =
+    parts > 1
+      ? `Go photo by photo, in the order given. For each photo, list every item line visible in it, top to bottom, and set section to that photo's number (1 to ${parts}).
+Neighboring photos overlap, so a line can appear at the bottom of one photo and the top of the next. List it under EACH photo it appears in. Do not remove repeats and do not merge photos; repeats are joined later.
+If a line is cut off by the top or bottom edge of a photo, still list whatever is readable and set cutOff to "top" or "bottom".`
+      : 'Set section to 1 for every line. If a line is cut off by the top or bottom edge of the photo, list whatever is readable and set cutOff to "top" or "bottom".';
   if (mode === 'page') {
-    return `This is ${parts > 1 ? 'more pages' : 'another page'} of a store receipt whose earlier part was already read.
-Return only the item lines on ${parts > 1 ? 'these pages' : 'this page'}, plus the subtotal, tax and total if they appear here; leave store, location and date null unless printed here.
+    return `${parts > 1 ? `These ${parts} photos are more sections` : 'This is another section'} of a store receipt whose earlier part was already read.
+Return the item lines, plus the subtotal, tax and total if they appear here; leave store, location and date null unless printed here.
+${photos}
 ${RULES}`;
   }
   const what =
     parts > 1
-      ? `These ${parts} photos are consecutive sections of ONE long store receipt, top to bottom, photographed separately. Neighboring sections overlap a little, so the same line can appear at the bottom of one photo and the top of the next: list each printed line only once, in receipt order.`
+      ? `These ${parts} photos are consecutive sections of ONE long store receipt, top to bottom, photographed separately.`
       : isPdf
         ? 'This is a store receipt or online order as a PDF; read every page.'
         : 'This is a photo of a store receipt.';
   return `${what}
 Return the store name, the store's city and state, the purchase date, and the subtotal, receipt-level discount, sales tax and total.
+${isPdf && parts === 1 ? 'Set section to 1 for every line.' : photos}
 ${RULES}`;
 }
 
@@ -98,62 +119,139 @@ export interface ReadingPart {
   mimeType: string;
 }
 
-/** Photos read in one request; a longer receipt is read in batches of this size. */
+/** Most photos read in one request; a longer receipt is read in batches. */
 export const BATCH_SECTIONS = 5;
 /** Sections one receipt can have before saving (phone memory: each photo is held until saved). */
 export const MAX_SECTIONS = 30;
 /** Batches read at the same time. */
 const PARALLEL = 2;
 
+/** One request's worth of photos and what came back. Sections are 1-based across the receipt. */
+export interface BatchResult {
+  from: number;
+  to: number;
+  reading: ReceiptReading | null;
+  /** Why it couldn't be read, when it couldn't. */
+  error: string | null;
+}
+
 export interface BatchedReading {
+  /** Store, date and totals from the batches that were read. */
   reading: ReceiptReading;
-  /** Lines read twice where two batches meet, kept once. */
-  seamRepeats: number;
-  /** Batches that couldn't be read (1-based section numbers), with why. */
-  failed: { from: number; to: number; why: string }[];
+  /** Every line read, joined across photos, with overlaps marked (nothing dropped). */
+  join: JoinResult;
+  batches: BatchResult[];
+  /** Batches that couldn't be read, with why. Each can be retried on its own. */
+  failed: { index: number; from: number; to: number; why: string }[];
 }
 
 /**
- * Reads any number of sections: up to 5 in one request, more in consecutive
- * batches of up to 5 (two at a time), joined in order. The first batch reads
- * the store and date; the rest read only lines and totals. A batch that fails
- * is reported with its section numbers; the others are still used. Throws only
- * if nothing at all could be read.
+ * Roughly how large a photo's reading copy will be: JPEG size follows pixel
+ * count, so the original's size scaled to the reading pixel cap. PDFs go as is.
+ */
+export function readingBytesEstimate(img: Pick<ProcessedImage, 'original' | 'width' | 'height' | 'contentType'>): number {
+  if (img.width === null || img.height === null || img.contentType === 'application/pdf') return img.original.size;
+  const cap = readingPixelsFor(BATCH_SECTIONS);
+  return Math.round(img.original.size * Math.min(1, cap / (img.width * img.height)));
+}
+
+/** Batches for these photos: at most 5 each, and small enough to send (brief §1: request size as well as count). */
+export function planReading(imgs: Pick<ProcessedImage, 'original' | 'width' | 'height' | 'contentType'>[]): [number, number][] {
+  return planBatches(imgs.map(readingBytesEstimate), BATCH_SECTIONS, READING_BUDGET_BYTES);
+}
+
+/** Reads one batch of photos (a..b, 0-based); its lines carry photo numbers within the batch, from 1. */
+async function readBatch(imgs: ProcessedImage[], [a, b]: [number, number], mode: 'receipt' | 'page'): Promise<ReceiptReading> {
+  return readReceipt(await readingImages(imgs.slice(a, b)), mode);
+}
+
+/** Photo numbers within a batch → across the receipt. */
+function globalSections(r: ReceiptReading, [a, b]: [number, number]): ReceiptReading {
+  const items = bySection(r.items, a + 1, b - a).flatMap((s) => s.lines.map((l) => ({ ...l, section: s.section })));
+  return { ...r, items };
+}
+
+/**
+ * Joins what the batches read: lines photo by photo with overlaps marked,
+ * store and date from the first batch that has them, totals from the last.
+ * `existing` is the end of the receipt already saved, when pages are added.
+ */
+export function combineBatches(batches: BatchResult[], existing: { id: string; line: Comparable }[] = []): Omit<BatchedReading, 'batches'> {
+  const read = batches.filter((b): b is BatchResult & { reading: ReceiptReading } => b.reading !== null);
+  // Lines already carry receipt-wide photo numbers (see readBatch).
+  const sections: SectionLines[] = read.flatMap((b) => {
+    const m = new Map<number, ReadLine[]>();
+    for (let n = b.from; n <= b.to; n++) m.set(n, []);
+    let cur = b.from;
+    for (const it of b.reading.items) {
+      if (it.section && it.section >= b.from && it.section <= b.to) cur = it.section;
+      m.get(cur)!.push(it);
+    }
+    return [...m].map(([section, lines]) => ({ section, lines }));
+  });
+  const join = joinSections(sections, existing);
+  const first = <K extends keyof ReceiptReading>(key: K) => read.find((b) => b.reading[key] !== null)?.reading[key] ?? null;
+  const last = <K extends keyof ReceiptReading>(key: K) => [...read].reverse().find((b) => b.reading[key] !== null)?.reading[key] ?? null;
+  return {
+    reading: {
+      retailer: first('retailer') as string | null,
+      storeLocation: first('storeLocation') as string | null,
+      date: first('date') as string | null,
+      subtotalCents: last('subtotalCents') as number | null,
+      discountCents: last('discountCents') as number | null,
+      taxCents: last('taxCents') as number | null,
+      totalCents: last('totalCents') as number | null,
+      items: join.lines,
+    },
+    join,
+    failed: batches.flatMap((b, index) => (b.reading ? [] : [{ index, from: b.from, to: b.to, why: b.error ?? 'Not read.' }])),
+  };
+}
+
+/**
+ * Reads any number of sections in batches (two at a time). A batch that fails
+ * is kept as failed, with its photos, so it can be retried on its own; the
+ * others are used as read. Throws only if nothing at all could be read.
+ * `only` re-reads just those batches of an earlier result (retry), keeping the rest.
  */
 export async function readSections(
   imgs: ProcessedImage[],
   mode: 'receipt' | 'page' = 'receipt',
   onProgress?: (done: number, of: number) => void,
+  opts: {
+    existing?: { id: string; line: Comparable }[];
+    previous?: BatchResult[];
+    only?: number[];
+    /** Stands in for the live reader (tests with simulated extraction results). */
+    readBatch?: (imgs: ProcessedImage[], range: [number, number], mode: 'receipt' | 'page') => Promise<ReceiptReading>;
+  } = {},
 ): Promise<BatchedReading> {
-  const ranges = batchRanges(imgs.length, BATCH_SECTIONS);
-  const results: (ReceiptReading | null)[] = ranges.map(() => null);
-  const errors: unknown[] = ranges.map(() => null);
+  const read = opts.readBatch ?? readBatch;
+  const batches: BatchResult[] =
+    opts.previous?.map((b) => ({ ...b })) ??
+    planReading(imgs).map(([a, b]) => ({ from: a + 1, to: b, reading: null, error: null }));
+  const todo = opts.only ?? batches.map((_, i) => i);
   let done = 0;
-  onProgress?.(0, ranges.length);
+  onProgress?.(0, todo.length);
   let next = 0;
   async function worker() {
-    while (next < ranges.length) {
-      const i = next++;
-      const [a, b] = ranges[i]!;
+    while (next < todo.length) {
+      const i = todo[next++]!;
+      const b = batches[i]!;
       try {
-        const parts = await readingImages(imgs.slice(a, b));
-        results[i] = await readReceipt(parts, i === 0 ? mode : 'page');
+        b.reading = globalSections(await read(imgs, [b.from - 1, b.to], i === 0 ? mode : 'page'), [b.from - 1, b.to]);
+        b.error = null;
       } catch (e) {
-        console.warn(`Receipt reading: sections ${a + 1}-${b} failed`, e);
-        errors[i] = e;
+        console.warn(`Receipt reading: sections ${b.from}-${b.to} failed`, e);
+        b.reading = null;
+        b.error = readingFailureReason(e);
       }
-      onProgress?.(++done, ranges.length);
+      onProgress?.(++done, todo.length);
     }
   }
-  await Promise.all(Array.from({ length: Math.min(PARALLEL, ranges.length) }, worker));
-  const read = results.filter((r): r is ReceiptReading => r !== null);
-  if (!read.length) throw errors.find(Boolean) ?? new Error('Nothing could be read.');
-  const { reading, seamRepeats } = mergeBatches(read);
-  return {
-    reading,
-    seamRepeats,
-    failed: ranges.flatMap(([a, b], i) => (results[i] ? [] : [{ from: a + 1, to: b, why: readingFailureReason(errors[i]) }])),
-  };
+  await Promise.all(Array.from({ length: Math.min(PARALLEL, todo.length) }, worker));
+  if (!batches.some((b) => b.reading)) throw new Error(batches.find((b) => b.error)?.error ?? 'Nothing could be read.');
+  return { ...combineBatches(batches, opts.existing), batches };
 }
 
 async function toBase64(blob: Blob): Promise<string> {

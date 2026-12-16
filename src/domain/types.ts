@@ -50,6 +50,8 @@ export interface Acquisition {
   retailer?: string | null;
   receiptId?: string | null;
   lineId?: string | null;
+  /** Split portion the pieces were recorded through (brief §8). */
+  taskId?: string | null;
   /** Monotonic tiebreaker for lots acquired on the same day. */
   seq: number;
   lastOp: string;

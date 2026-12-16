@@ -71,7 +71,9 @@ describe('acceptance walkthrough', () => {
     // Only ornaments entered decorative inventory
     expect((await getDocs(collection(db, 'products'))).size).toBe(1);
     const lots = await getDocs(query(collection(db, 'acquisitions'), where('productId', '==', p)));
-    expect(lots.docs.every((d) => d.get('cost').unitCents === 24 && d.get('receiptId') === rid)).toBe(true);
+    // $23.98 over 100 pieces: about 24¢ each, and the lots add up to exactly what was paid (brief §8, Dec 16).
+    expect(lots.docs.every((d) => [23, 24].includes(d.get('cost').unitCents) && d.get('receiptId') === rid)).toBe(true);
+    expect(lots.docs.reduce((n, d) => n + d.get('units') * d.get('cost').unitCents, 0)).toBe(2398);
 
     // Step 3: move the staged 40 to a second tote; another purchase of 20 identical ornaments
     await moveStock(db, amanda, { productId: p, fromLocationId: 'sorting-table', toLocationId: 'tote-002', qty: 40 });

@@ -2419,3 +2419,235 @@ input[type='date']::-webkit-calendar-picker-indicator {
     max-width: 26rem;
   }
 }
+
+/* ---------- Cataloging tasks, overlaps and reconciliation (receipt brief, Dec 16) ---------- */
+.checklist-counts {
+  display: grid;
+  gap: 0.1rem;
+  margin: -0.25rem 0 0.6rem;
+}
+.checklist-counts strong {
+  font-weight: 500;
+}
+.checklist-counts .muted {
+  font-size: 0.88rem;
+}
+.checklist-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.9rem;
+  margin: 0.25rem 0 0.75rem;
+}
+.checklist-tools .btn {
+  margin-left: auto;
+}
+.store-numbers {
+  margin: 0 0 0.5rem;
+  font-size: 0.85rem;
+}
+.store-hint {
+  margin: 0 0 0.6rem;
+  font-size: 0.88rem;
+}
+.review-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin: 0 0 0.75rem;
+}
+.combine-bar {
+  position: sticky;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 0.5rem);
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.6rem 0.8rem;
+  margin: 0 0 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper, #fcf9f1);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.08);
+}
+.combine-bar .form-error {
+  flex-basis: 100%;
+  margin: 0;
+}
+.row.row--noimg.row--select {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+}
+.row__pick {
+  width: 22px;
+  height: 22px;
+}
+.row .task-lines {
+  grid-column: 1 / -1;
+  margin-top: -0.35rem;
+}
+.task-lines {
+  font-size: 0.84rem;
+}
+.task-lines summary {
+  cursor: pointer;
+  color: var(--ink-soft);
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+}
+.task-lines ul {
+  list-style: none;
+  margin: 0.2rem 0 0;
+  padding: 0 0 0 0.9rem;
+  display: grid;
+  gap: 0.25rem;
+  border-left: 2px solid var(--line);
+}
+.task-lines li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+}
+.printed .task-lines {
+  grid-column: 1 / -1;
+  margin-top: 0.3rem;
+}
+.tag--quiet {
+  margin-left: 0.45rem;
+  font-family: var(--font-body, inherit);
+  font-size: 0.68rem;
+  vertical-align: middle;
+  background: var(--cream-deep);
+  color: var(--ink-soft);
+}
+.line--review .line__state {
+  background: #f6e3dc;
+  border: 1px solid var(--danger);
+  color: var(--danger);
+}
+.line--excluded .row__title {
+  text-decoration: line-through;
+  color: var(--ink-soft);
+}
+.line__state--quiet {
+  cursor: default;
+  background: transparent;
+  color: var(--ink-soft);
+}
+.reconcile-issues {
+  list-style: none;
+  margin: 0.6rem 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+}
+.reconcile-issues li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  align-items: baseline;
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--gold);
+}
+.reconcile-issues__actions {
+  display: inline-flex;
+  gap: 0.75rem;
+}
+.facts--quiet {
+  margin-top: 0.75rem;
+  font-size: 0.88rem;
+  color: var(--ink-soft);
+}
+.overlap-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+@media (max-width: 420px) {
+  .overlap-compare {
+    grid-template-columns: 1fr;
+  }
+}
+.overlap-reading {
+  margin: 0;
+  display: grid;
+  gap: 0.35rem;
+  align-content: start;
+  padding: 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+}
+.overlap-reading figcaption {
+  font-size: 0.85rem;
+}
+.overlap-reading__text {
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.overlap-reading__photo {
+  all: unset;
+  cursor: zoom-in;
+  display: block;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+}
+.overlap-reading__photo img,
+.overlap-reading__photo .img-placeholder {
+  display: block;
+  width: 100%;
+  height: 260px;
+  object-fit: cover;
+  object-position: top;
+  border-radius: 0;
+}
+.overlap-reading__nophoto {
+  margin: 0;
+  font-size: 0.82rem;
+}
+.split-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.6rem;
+  align-items: center;
+}
+.read-lines__excluded span:first-child {
+  color: var(--ink-soft);
+  text-decoration: line-through;
+}
+.read-lines__excluded .muted {
+  text-decoration: none;
+  display: inline;
+}
+.read-lines__flag {
+  color: var(--danger);
+}
+.read-retry {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  align-items: center;
+}
+.choice--radio {
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 0.65rem;
+}
+.choice--radio input {
+  grid-row: 1 / span 2;
+  width: 20px;
+  height: 20px;
+  margin: 0.15rem 0 0;
+}
+.choice--on {
+  border-color: var(--sage);
+  background: #f4f2e8;
+}

@@ -31,7 +31,49 @@ export interface ReceiptLine {
   productId: string | null;
   /** Every item this line supplied (a mixed pack can supply several). */
   productIds?: string[];
+  /** Where a line read from photos came from (brief §2): photo number, place in it, stored file. */
+  source?: LineSource | null;
+  /** This reading may be the same printed line as another one (overlapping photos). */
+  overlap?: LineOverlap | null;
+  /**
+   * The repeat of a line photographed twice, counted once. Kept with its
+   * reading and photo so it can be restored; never counted, placed or totalled.
+   */
+  excluded?: boolean;
 }
+
+export interface LineSource {
+  /** Photo number across the receipt, 1-based. */
+  section: number | null;
+  /** Line's place in that photo, top to bottom. */
+  pos: number | null;
+  /** The receipt page (files[].id) it was read from. */
+  fileId: string | null;
+  cutOff?: 'top' | 'bottom' | null;
+}
+
+/**
+ * auto      — counted once automatically (strong evidence); the repeat is excluded
+ * review    — can't tell: both kept and flagged until Amanda decides
+ * countOnce — Amanda chose to count it once
+ * keepBoth  — Amanda (or a restore) kept both as separate purchases
+ */
+export type OverlapState = 'auto' | 'review' | 'countOnce' | 'keepBoth';
+
+export interface LineOverlap {
+  otherLineId: string;
+  state: OverlapState;
+  /** The two photos where the readings meet (0 = the receipt as saved before). */
+  seam: [number, number];
+  why: string;
+}
+
+/** Counted on the receipt: everything but a repeat set aside as an overlap. */
+export const included = (l: Pick<ReceiptLine, 'excluded'>): boolean => !l.excluded;
+
+/** Waiting for Amanda: Count once or Keep both. Placement waits too. */
+export const needsOverlapReview = (l: Pick<ReceiptLine, 'excluded' | 'overlap'>): boolean =>
+  !l.excluded && l.overlap?.state === 'review';
 
 export interface ReceiptHeader {
   retailer: string;
@@ -59,12 +101,13 @@ export function unitCost(l: Parameters<typeof lineTotal>[0] & Pick<ReceiptLine, 
   return Math.round(t / l.expectedUnits);
 }
 
-export function remainingUnits(l: Pick<ReceiptLine, 'class' | 'expectedUnits' | 'recordedUnits'>): number {
-  return l.class === 'inventory' ? Math.max(0, l.expectedUnits - l.recordedUnits) : 0;
+export function remainingUnits(l: Pick<ReceiptLine, 'class' | 'expectedUnits' | 'recordedUnits'> & { excluded?: boolean }): number {
+  return l.class === 'inventory' && !l.excluded ? Math.max(0, l.expectedUnits - l.recordedUnits) : 0;
 }
 
 /** Supplies and Personal resolve a line on their own (R01b). */
-export function lineState(l: Pick<ReceiptLine, 'class' | 'expectedUnits' | 'recordedUnits'>): LineState {
+export function lineState(l: Pick<ReceiptLine, 'class' | 'expectedUnits' | 'recordedUnits'> & { excluded?: boolean }): LineState {
+  if (l.excluded) return 'resolved';
   if (l.class !== 'inventory') return 'resolved';
   if (l.expectedUnits > 0 && l.recordedUnits >= l.expectedUnits) return 'resolved';
   return l.recordedUnits > 0 ? 'partial' : 'pending';
@@ -91,7 +134,8 @@ export interface ReceiptSummary {
   unallocated: boolean;
 }
 
-export function summarize(r: ReceiptHeader, lines: ReceiptLine[]): ReceiptSummary {
+export function summarize(r: ReceiptHeader, every: ReceiptLine[]): ReceiptSummary {
+  const lines = every.filter(included);
   const sums = { inventory: 0, supplies: 0, personal: 0 };
   let unknown = 0;
   for (const l of lines) {
@@ -145,8 +189,9 @@ function sameItem(a: ReceiptLine, b: ReceiptLine): boolean {
  * line the same as another and worth exactly the gap was probably read twice
  * (overlapping photo sections). Positive: something is missing.
  */
-export function mismatchHint(lines: ReceiptLine[], differenceCents: number | null): MismatchHint | null {
+export function mismatchHint(all: ReceiptLine[], differenceCents: number | null): MismatchHint | null {
   if (differenceCents === null || differenceCents === 0) return null;
+  const lines = all.filter(included);
   if (differenceCents < 0) {
     const gap = -differenceCents;
     for (let i = 0; i < lines.length; i++) {
