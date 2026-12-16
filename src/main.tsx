@@ -15,13 +15,16 @@ import './styles/app.css';
 import { AuthProvider } from './lib/auth';
 import { App } from './App';
 import { UpdateToast } from './components/UpdateToast';
+import { ToastProvider } from './ui/Toast';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
       <AuthProvider>
-        <App />
-        <UpdateToast />
+        <ToastProvider>
+          <App />
+          <UpdateToast />
+        </ToastProvider>
       </AuthProvider>
     </BrowserRouter>
   </StrictMode>,

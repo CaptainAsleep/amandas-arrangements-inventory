@@ -3,7 +3,7 @@ import { useInventory } from '../../data/InventoryProvider';
 import { locationName, type Product } from '../../data/model';
 import { deleteLine, addLine, updateLine, type Placement, type ReceiptDoc } from '../../data/receiptOps';
 import { classifyTask, matchTaskToStock, placeFromTask, separateTask, splitTask, undoTask } from '../../data/taskOps';
-import { noteToteChange, updateLocation } from '../../data/ops';
+import { noteToteChange } from '../../data/ops';
 import { formatMoney, lineTotal, needsOverlapReview, parseMoney, unitCost, type ReceiptLine } from '../../domain/receipts';
 import { storeSetting, type CatalogTask, type StoredTask } from '../../domain/tasks';
 import { plural } from '../../lib/format';
@@ -18,6 +18,7 @@ import { StoredImage } from '../../media/StoredImage';
 import { itemNumberMatches, nameMatches } from '../../domain/matching';
 import { useAllLines, useReceipts, useStoreSettings } from './useReceipt';
 import { Sheet } from '../../ui/Sheet';
+import { useToast } from '../../ui/Toast';
 import { Field, QtyStepper } from '../../ui/controls';
 import { LocationSelect } from '../../ui/pickers';
 import { EMPTY_DRAFT, ProductFields, type ProductDraft } from '../ProductFields';
@@ -531,12 +532,12 @@ function PlaceSheet({
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ total: number; locations: string[]; name: string } | null>(null);
+  const toast = useToast();
 
   // Each step opens at its top.
   useEffect(() => {
     document.querySelector('.sheet__body')?.scrollTo({ top: 0 });
-  }, [step, path, product, done]);
+  }, [step, path, product]);
 
   const total = rows.reduce((n, r) => n + (r.qty || 0), 0);
   const setRow = (i: number, patch: Partial<Placement>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
@@ -582,47 +583,21 @@ function PlaceSheet({
       await placeFromTask(db, actor, receipt, task, productId, rows);
       const used = [...new Set(filled.map((r) => r.locationId))];
       await Promise.all(used.map((id) => noteToteChange(db, id, { added: true })));
-      setDone({ total, locations: used, name });
+      // No confirmation screen (Dec 15): straight back to the checklist, with a toast.
+      const where = used.map((id) => locationById.get(id)).filter((l): l is NonNullable<typeof l> => Boolean(l));
+      const totes = where.filter((l) => l.kind === 'tote');
+      toast({
+        text: `✓ ${total} piece${total === 1 ? '' : 's'} of ${name} placed in ${where.map((l) => locationName(l)).join(' and ')}.`,
+        // The tote photo stays optional and out of the way: one tap to its page if she wants it.
+        link: totes.length === 1 ? { to: `/totes/${totes[0]!.code}`, label: 'Tote photo' } : undefined,
+      });
+      onClose();
+      return;
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setBusy(false);
     }
-  }
-
-  if (done) {
-    const where = done.locations.map((id) => locationById.get(id)).filter((l): l is NonNullable<typeof l> => Boolean(l));
-    const totes = where.filter((l) => l.kind === 'tote');
-    return (
-      <Sheet
-        title={done.name}
-        open
-        onClose={onClose}
-        footer={
-          <button className="btn" onClick={onClose}>
-            Back to checklist
-          </button>
-        }
-      >
-        <p className="notice notice--sage" style={{ margin: 0 }} role="status">
-          ✓ {done.total} piece{done.total === 1 ? '' : 's'} placed in {where.map((l) => locationName(l)).join(' and ')}.
-        </p>
-        {/* Optional, never in the way: update a tote's photo when it's packed (Dec 15 §7). */}
-        {totes.map((t) => (
-          <details key={t.id} className="photo-later">
-            <summary>Update {locationName(t)} photo</summary>
-            <CaptureButton
-              label={`Photo of ${locationName(t)}`}
-              onCaptured={async (img) => {
-                if (!db || !queue) return;
-                await updateLocation(db, t.id, { photoFullness: t.fullness });
-                await queue.enqueue({ kind: 'location', docId: t.id }, img, 'replace');
-              }}
-            />
-          </details>
-        ))}
-      </Sheet>
-    );
   }
 
   const picking = path === 'existing' && !product;
@@ -726,7 +701,8 @@ function PlaceSheet({
             )
           )}
           <p className="muted" style={{ margin: 0 }}>
-            {left} to place.{left > 1 ? ' Split between totes and staging as you put them away.' : ''}
+            {/* While saving, the live count drops to 0 before the sheet closes; don't flash it. */}
+            {busy ? `Placing ${total}…` : `${left} to place.${left > 1 ? ' Split between totes and staging as you put them away.' : ''}`}
           </p>
           {rows.map((r, i) => (
             <div key={i} className="placement">
@@ -750,7 +726,7 @@ function PlaceSheet({
               + Put some somewhere else
             </button>
           )}
-          {tried && problem && (
+          {tried && !busy && problem && (
             <p className="form-error" role="alert">
               {problem}
             </p>
@@ -790,6 +766,7 @@ function MatchSheet({
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ matched: number; excess: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
 
   useEffect(() => {
     document.querySelector('.sheet__body')?.scrollTo({ top: 0 });
@@ -800,7 +777,14 @@ function MatchSheet({
     setBusy(true);
     setError(null);
     try {
-      setResult(await matchTaskToStock(db, actor, receipt, task, product.id, units));
+      const r = await matchTaskToStock(db, actor, receipt, task, product.id, units);
+      if (r.matched > 0 && r.excess === 0) {
+        // Nothing left to decide: back to the checklist with a toast, as when placing.
+        toast({ text: `✓ ${r.matched} piece${r.matched === 1 ? '' : 's'} of ${product.name} now carry this receipt.` });
+        onClose();
+        return;
+      }
+      setResult(r);
     } catch (e) {
       setError((e as Error).message);
     } finally {
