@@ -375,6 +375,52 @@ export async function undoLine(db: Firestore, actor: Actor, receiptId: string, l
   return undoLots(db, actor, receiptId, lotsSnap.docs);
 }
 
+/** A correction that changes a line's pieces or money re-prices every piece, so placed pieces have to come back first. */
+export function correctionNeedsUndo(line: ReceiptLine, patch: Partial<ReceiptLine>): boolean {
+  if (line.recordedUnits <= 0) return false;
+  const next = { ...line, ...patch };
+  return next.expectedUnits !== line.expectedUnits || lineTotal(next) !== lineTotal(line);
+}
+
+/**
+ * Corrects a line that was read or typed wrong (quantity up or down, prices).
+ * If pieces were already placed and the change alters the pieces or the
+ * line's money, they are taken back out first (undoLine), so the line can be
+ * placed again with every piece priced from the corrected figures. Nothing is
+ * written if the undo is refused (pieces moved since).
+ * Returns how many placed pieces were taken back.
+ */
+export async function correctLine(
+  db: Firestore,
+  actor: Actor | null,
+  receiptId: string,
+  line: ReceiptLine,
+  patch: Partial<Omit<ReceiptLine, 'id'>>,
+): Promise<number> {
+  let undone = 0;
+  if (correctionNeedsUndo(line, patch)) {
+    if (!actor) throw new Error('Sign in again to change a line with pieces placed.');
+    undone = await undoLine(db, actor, receiptId, line);
+  }
+  await updateLine(db, receiptId, line.id, patch);
+  return undone;
+}
+
+/** Deletes a line, taking back any pieces it placed first. Returns how many came back. */
+export async function removeLine(db: Firestore, actor: Actor | null, receiptId: string, line: ReceiptLine): Promise<number> {
+  // Check the split refusal before undoing anything, so a refused delete changes nothing.
+  const tasks = await getDocs(collection(db, 'receipts', receiptId, 'tasks'));
+  if (tasks.docs.some((t) => t.get('kind') === 'split' && ((t.get('lineIds') as string[]) ?? []).includes(line.id)))
+    throw new Error('This line is split into different items. Undo the split first.');
+  let undone = 0;
+  if (line.recordedUnits > 0) {
+    if (!actor) throw new Error('Sign in again to delete a line with pieces placed.');
+    undone = await undoLine(db, actor, receiptId, line);
+  }
+  await deleteLine(db, receiptId, { ...line, recordedUnits: 0 });
+  return undone;
+}
+
 /** Takes back what one split portion recorded; the rest of the split is untouched. */
 export async function undoPortion(db: Firestore, actor: Actor, receiptId: string, portionId: string): Promise<number> {
   const lotsSnap = await getDocs(

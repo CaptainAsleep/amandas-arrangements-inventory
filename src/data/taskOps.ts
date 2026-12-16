@@ -215,6 +215,20 @@ export async function resolveOverlap(
   await batch.commit();
 }
 
+/**
+ * Amanda has looked at a repeat the app set aside on its own and agrees it is
+ * one printed line photographed twice (Michael, Dec 16). Which reading stays
+ * set aside doesn't change; the pair is just marked as her decision
+ * ('countOnce'), so it no longer reads as waiting for a look.
+ */
+export async function confirmOverlap(db: Firestore, receiptId: string, line: ReceiptLine, other: ReceiptLine | null): Promise<void> {
+  const batch = writeBatch(db);
+  for (const l of [line, other].filter((x): x is ReceiptLine => Boolean(x))) {
+    batch.update(doc(db, 'receipts', receiptId, 'lines', l.id), { 'overlap.state': 'countOnce', updatedAt: serverTimestamp() });
+  }
+  await batch.commit();
+}
+
 // ---------- stores (§6) ----------
 
 /** settings/stores: { stores: { <storeKey>: StoreSetting } } */

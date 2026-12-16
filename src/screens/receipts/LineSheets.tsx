@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useInventory } from '../../data/InventoryProvider';
 import { locationName, type Product } from '../../data/model';
-import { deleteLine, addLine, updateLine, type Placement, type ReceiptDoc } from '../../data/receiptOps';
+import { addLine, correctionNeedsUndo, correctLine, removeLine, type Placement, type ReceiptDoc } from '../../data/receiptOps';
 import { classifyTask, matchTaskToStock, placeFromTask, separateTask, splitTask, undoTask } from '../../data/taskOps';
 import { noteToteChange } from '../../data/ops';
 import { formatMoney, lineTotal, needsOverlapReview, parseMoney, unitCost, type ReceiptLine } from '../../domain/receipts';
@@ -23,14 +23,22 @@ import { Field, QtyStepper } from '../../ui/controls';
 import { LocationSelect } from '../../ui/pickers';
 import { EMPTY_DRAFT, ProductFields, type ProductDraft } from '../ProductFields';
 
-// ---------- add / edit a line ----------
+// ---------- add / correct a line ----------
 
+/**
+ * Adds a line, or corrects one that was read or typed wrong: quantity up or
+ * down, prices, usable pieces, or delete it outright. If pieces from the line
+ * were already placed and the correction changes its pieces or money, saving
+ * takes those pieces back out first so they can be placed again at the right
+ * price (Michael, Dec 16).
+ */
 export function LineEditSheet({
   receiptId,
   seq,
   line,
   inSplit = false,
   onClose,
+  onDeleted,
 }: {
   receiptId: string;
   seq: number;
@@ -38,8 +46,12 @@ export function LineEditSheet({
   /** The line is split into portions: its usable pieces can't change until the split is separated. */
   inSplit?: boolean;
   onClose: () => void;
+  /** After the line is deleted (the task it belonged to may be gone). Defaults to onClose. */
+  onDeleted?: () => void;
 }) {
   const { db } = useInventory();
+  const actor = useActor();
+  const toast = useToast();
   const c = (v: number | null | undefined) => (v === null || v === undefined ? '' : (v / 100).toFixed(2));
   const [f, setF] = useState({
     description: line?.description ?? '',
@@ -51,30 +63,48 @@ export function LineEditSheet({
   });
   const [qty, setQty] = useState(line?.purchaseQty ?? 1);
   const [units, setUnits] = useState(line?.expectedUnits ?? 1);
-  const [unitsTouched, setUnitsTouched] = useState(Boolean(line));
+  // Pieces follow the quantity unless they were already set differently (two 50-packs = 100).
+  const [unitsTouched, setUnitsTouched] = useState(line ? line.expectedUnits !== line.purchaseQty : false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  const [confirm, setConfirm] = useState<null | 'undo' | 'delete'>(null);
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => {
+    setF({ ...f, [k]: e.target.value });
+    setConfirm(null);
+  };
   const recorded = line?.recordedUnits ?? 0;
   const [initial] = useState(() => JSON.stringify({ f, qty, units }));
   const dirty = JSON.stringify({ f, qty, units }) !== initial;
 
-  async function save(another: boolean) {
-    if (!db) return;
+  function build() {
     const money = {
       actualPriceCents: parseMoney(f.actual),
       regularPriceCents: parseMoney(f.regular),
       lineDiscountCents: parseMoney(f.discount),
       lineTotalCents: parseMoney(f.total),
     };
-    if (Object.values(money).some((v) => Number.isNaN(v))) return setError('Check the amounts: numbers only, like 11.99.');
-    if (!f.description.trim()) return setError('Describe the line as printed.');
-    if (units < recorded) return setError(`${recorded} pieces are already placed; usable pieces can’t be fewer.`);
-    if (inSplit && line && units !== line.expectedUnits) return setError('This line is split into different items. Separate the split before changing its pieces.');
+    if (Object.values(money).some((v) => Number.isNaN(v))) return 'Check the amounts: numbers only, like 11.99.';
+    if (!f.description.trim()) return 'Describe the line as printed.';
+    if (inSplit && line && units !== line.expectedUnits) return 'This line is split into different items. Undo the split before changing its pieces.';
+    return { description: f.description.trim(), itemNumber: f.itemNumber.trim(), purchaseQty: qty, expectedUnits: units, ...money };
+  }
+
+  async function save(another: boolean) {
+    if (!db) return;
+    const data = build();
+    if (typeof data === 'string') return setError(data);
+    setError(null);
+    if (line && correctionNeedsUndo(line, data) && confirm !== 'undo') return setConfirm('undo');
     setBusy(true);
-    const data = { description: f.description.trim(), itemNumber: f.itemNumber.trim(), purchaseQty: qty, expectedUnits: units, ...money };
-    if (line) await updateLine(db, receiptId, line.id, data);
-    else await addLine(db, receiptId, seq, { ...data, class: 'inventory' });
+    try {
+      if (line) {
+        const back = await correctLine(db, actor, receiptId, line, data);
+        if (back > 0) toast({ text: `Line corrected. ${plural(back, 'placed piece')} came back out; place ${plural(units, 'piece')} again.` });
+      } else await addLine(db, receiptId, seq, { ...data, class: 'inventory' });
+    } catch (e) {
+      setBusy(false);
+      return setError(undoMessage(e));
+    }
     setBusy(false);
     if (another && !line) {
       setF({ description: '', itemNumber: '', actual: '', regular: '', discount: '', total: '' });
@@ -85,20 +115,41 @@ export function LineEditSheet({
     } else onClose();
   }
 
+  async function remove() {
+    if (!db || !line) return;
+    if (confirm !== 'delete') return setConfirm('delete');
+    setBusy(true);
+    setError(null);
+    try {
+      const back = await removeLine(db, actor, receiptId, line);
+      toast({ text: back > 0 ? `Line deleted. ${plural(back, 'placed piece')} came back out of inventory.` : 'Line deleted.' });
+      (onDeleted ?? onClose)();
+    } catch (e) {
+      setBusy(false);
+      setError(undoMessage(e));
+    }
+  }
+
   const preview = lineTotal({
     lineTotalCents: parseMoney(f.total) ?? null,
     actualPriceCents: parseMoney(f.actual) ?? null,
     purchaseQty: qty,
     lineDiscountCents: parseMoney(f.discount) ?? null,
   });
+  const qtyChanged = line && qty !== line.purchaseQty;
 
   return (
     <Sheet
-      title={line ? 'Edit line' : 'Add line'}
+      title={line ? 'Correct line' : 'Add line'}
       open
       onClose={onClose}
       footer={
         <>
+          {line && (
+            <button className="btn btn--quiet btn--danger-text line-edit__delete" disabled={busy} onClick={() => void remove()}>
+              {confirm === 'delete' ? 'Yes, delete line' : 'Delete line'}
+            </button>
+          )}
           <button className="btn btn--quiet" disabled={busy} onClick={onClose}>
             {dirty ? 'Discard changes' : 'Cancel'}
           </button>
@@ -107,12 +158,18 @@ export function LineEditSheet({
               Save &amp; add another
             </button>
           )}
-          <button className="btn" disabled={busy} onClick={() => void save(false)}>
-            Save
+          <button className={confirm === 'undo' ? 'btn btn--danger' : 'btn'} disabled={busy} onClick={() => void save(false)}>
+            {busy ? 'Saving…' : confirm === 'undo' ? `Take back ${plural(recorded, 'piece')} and save` : 'Save'}
           </button>
         </>
       }
     >
+      {line && (
+        <p className="muted" style={{ margin: 0 }}>
+          Fix anything that was read wrong. The quantity can go up or down
+          {recorded > 0 ? `. ${plural(recorded, 'piece')} from this line ${recorded === 1 ? 'is' : 'are'} already placed` : ''}.
+        </p>
+      )}
       <Field label="Description as printed">
         <input type="text" value={f.description} onChange={set('description')} placeholder="GLASS ORNAMENT 50PK" autoFocus={!line} />
       </Field>
@@ -125,6 +182,7 @@ export function LineEditSheet({
             value={qty}
             onChange={(n) => {
               setQty(n);
+              setConfirm(null);
               if (!unitsTouched) setUnits(n);
             }}
           />
@@ -139,22 +197,51 @@ export function LineEditSheet({
           <input type="text" inputMode="decimal" value={f.discount} onChange={set('discount')} />
         </Field>
       </div>
-      <Field label="Line total as printed ($)" hint={`Leave empty to calculate${preview !== null ? `: ${formatMoney(preview)}` : ''}.`}>
+      <Field
+        label="Line total as printed ($)"
+        hint={
+          qtyChanged && f.total
+            ? 'The printed total stays as it is. Change it too if it was read wrong, or clear it to calculate.'
+            : `Leave empty to calculate${preview !== null ? `: ${formatMoney(preview)}` : ''}.`
+        }
+      >
         <input type="text" inputMode="decimal" value={f.total} onChange={set('total')} />
       </Field>
       <Field label="Usable pieces" hint="Two 50-packs = 100 ornaments. An intact bouquet = 1.">
         <QtyStepper
           value={units}
-          min={Math.max(1, recorded)}
+          min={1}
           onChange={(n) => {
             setUnits(n);
             setUnitsTouched(true);
+            setConfirm(null);
           }}
         />
       </Field>
+      {confirm === 'undo' && (
+        <p className="notice notice--warn" style={{ margin: 0 }}>
+          {plural(recorded, 'piece')} from this line {recorded === 1 ? 'is' : 'are'} already placed, priced from the old figures. Saving takes{' '}
+          {recorded === 1 ? 'it' : 'them'} back out of inventory, then you place {plural(units, 'piece')} again at the corrected price. The item stays in
+          your catalog.
+        </p>
+      )}
+      {confirm === 'delete' && (
+        <p className="notice notice--warn" style={{ margin: 0 }}>
+          {recorded > 0
+            ? `Deleting takes the ${plural(recorded, 'piece')} placed from this line back out of inventory, then removes the line. The item stays in your catalog.`
+            : 'Remove this line from the receipt? Tap Yes, delete line to confirm.'}
+        </p>
+      )}
       {error && <p className="form-error">{error}</p>}
     </Sheet>
   );
+}
+
+/** Undo refusals say where the pieces were expected, in her words. */
+function undoMessage(e: unknown): string {
+  if (e instanceof UndoBlocked && e.have < e.need)
+    return `${e.need} pieces were placed from this line, but only ${e.have} are still where they went. Move them back first, then try again.`;
+  return (e as Error).message;
 }
 
 // ---------- work a cataloging task ----------
@@ -205,10 +292,10 @@ function Printed({ task, onUse }: { task: CatalogTask; onUse?: () => void }) {
 }
 
 /** The receipt lines underneath a task, with their own figures (brief §5: expandable). */
-export function TaskLines({ task, onEdit }: { task: CatalogTask; onEdit?: (line: ReceiptLine) => void }) {
+export function TaskLines({ task, onEdit, open = false }: { task: CatalogTask; onEdit?: (line: ReceiptLine) => void; open?: boolean }) {
   if (task.lines.length < 2 && task.kind !== 'split') return null;
   return (
-    <details className="task-lines">
+    <details className="task-lines" open={open || undefined}>
       <summary>
         {task.lines.length === 1 ? '1 receipt line' : `${task.lines.length} receipt lines`}
       </summary>
@@ -224,7 +311,7 @@ export function TaskLines({ task, onEdit }: { task: CatalogTask; onEdit?: (line:
             </span>
             {onEdit && (
               <button type="button" className="text-btn" onClick={() => onEdit(l)}>
-                Edit
+                Correct
               </button>
             )}
           </li>
@@ -305,7 +392,10 @@ export function TaskSheet({
 
   if (typeof mode === 'object') {
     const l = task.lines.find((x) => x.id === mode.edit);
-    if (l) return <LineEditSheet receiptId={receipt.id} seq={l.seq} line={l} inSplit={task.kind === 'split'} onClose={() => setMode('menu')} />;
+    if (l)
+      return (
+        <LineEditSheet receiptId={receipt.id} seq={l.seq} line={l} inSplit={task.kind === 'split'} onClose={() => setMode('menu')} onDeleted={onClose} />
+      );
   }
   if ((mode === 'new' || mode === 'existing') && actor)
     return <PlaceSheet key={mode} receipt={receipt} task={task} start={mode} onClose={onClose} onBack={() => setMode('menu')} />;
@@ -320,6 +410,14 @@ export function TaskSheet({
   return (
     <Sheet title={title} open onClose={onClose}>
       <Printed task={task} />
+      {actor && db && single && (
+        <div className="line-fix">
+          <span className="muted">Wrong count or price on the receipt?</span>
+          <button className="btn btn--small btn--quiet" onClick={() => setMode({ edit: line.id })}>
+            Correct line
+          </button>
+        </div>
+      )}
       {task.cls === 'inventory' && (
         <p className="muted" style={{ margin: 0 }}>
           {plural(task.units, 'usable piece')}
@@ -393,19 +491,14 @@ export function TaskSheet({
               {task.kind === 'split' ? 'Undo the split' : 'Separate into receipt lines'}
             </button>
           )}
-          {single && (
-            <button className="text-btn" onClick={() => setMode({ edit: line.id })}>
-              Edit line
-            </button>
-          )}
-          {single && line.recordedUnits === 0 && (
-            <button className="text-btn text-btn--danger" onClick={() => void run(() => deleteLine(db, receipt.id, line))}>
-              Delete line
-            </button>
-          )}
         </div>
       )}
-      {!single && actor && <TaskLines task={task} onEdit={(l) => setMode({ edit: l.id })} />}
+      {!single && actor && (
+        <>
+          <p className="muted line-fix__hint">Wrong count or price on a receipt line? Tap Correct next to it.</p>
+          <TaskLines task={task} open onEdit={(l) => setMode({ edit: l.id })} />
+        </>
+      )}
       {task.cls === 'inventory' && task.recorded === 0 && actor && task.kind !== 'split' && (
         <p className="muted more-actions__hint">Supplies: a business record, not decor. Personal: crossed off.</p>
       )}

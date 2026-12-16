@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useInventory } from '../../data/InventoryProvider';
 import type { ReceiptDoc } from '../../data/receiptOps';
-import { resolveOverlap, saveStoreSetting } from '../../data/taskOps';
+import { confirmOverlap, resolveOverlap, saveStoreSetting } from '../../data/taskOps';
 import { formatMoney, lineTotal, type ReceiptLine } from '../../domain/receipts';
 import { seamLabel } from '../../domain/reconcile';
 import { ITEM_NUMBER_LABELS, type ItemNumberMode, type StoreSetting, type StoredTask } from '../../domain/tasks';
@@ -79,6 +79,19 @@ export function OverlapSheet({
   const state = line.overlap?.state;
   const setAside = [first, second].find((l) => l?.excluded) ?? null;
 
+  async function confirm() {
+    if (!db) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await confirmOverlap(db, r.id, line, other);
+      onClose();
+    } catch (e) {
+      setBusy(false);
+      setError((e as Error).message);
+    }
+  }
+
   async function choose(choice: 'countOnce' | 'keepBoth') {
     if (!db) return;
     setBusy(true);
@@ -100,9 +113,20 @@ export function OverlapSheet({
       footer={
         <>
           {setAside ? (
-            <button className="btn btn--quiet" disabled={busy} onClick={() => void choose('keepBoth')}>
-              Restore: keep both
-            </button>
+            <>
+              <button className="btn btn--quiet" disabled={busy} onClick={() => void choose('keepBoth')}>
+                Restore: keep both
+              </button>
+              {state === 'auto' ? (
+                <button className="btn" disabled={busy} onClick={() => void confirm()}>
+                  Yes, it’s a duplicate
+                </button>
+              ) : (
+                <button className="btn" disabled={busy} onClick={onClose}>
+                  Done
+                </button>
+              )}
+            </>
           ) : (
             <>
               <button className="btn btn--quiet" disabled={busy} onClick={() => void choose('keepBoth')}>
@@ -120,7 +144,9 @@ export function OverlapSheet({
         {state === 'review'
           ? `These two readings ${seamLabel(line.overlap?.seam)} match. Compare the photos: if it is one printed line, count it once. If the item was rung up twice, keep both.`
           : setAside
-            ? `This line was photographed twice ${seamLabel(line.overlap?.seam)} and is counted once. Both readings are kept; restore the second if it was really bought twice.`
+            ? state === 'auto'
+              ? `This line looks photographed twice ${seamLabel(line.overlap?.seam)}, so the app counted it once. Compare the photos: if it’s one printed line, confirm it’s a duplicate. If it was really bought twice, restore it.`
+              : `✓ You confirmed this is a duplicate: photographed twice ${seamLabel(line.overlap?.seam)}, counted once. Restore it if it was really bought twice.`
             : `Kept as two separate purchases.`}
       </p>
       {line.overlap?.why && <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>Why: {line.overlap.why}.</p>}

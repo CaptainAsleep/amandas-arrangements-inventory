@@ -2730,3 +2730,48 @@ input[type='date']::-webkit-calendar-picker-indicator {
     max-width: 26rem;
   }
 }
+
+/* Correcting a receipt line (Dec 16): visible right under what the receipt says */
+.line-fix {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 1rem;
+  margin: -0.25rem 0 0.5rem;
+  font-size: 0.9rem;
+}
+.line-fix__hint {
+  margin: 0.5rem 0 0;
+  font-size: 0.85rem;
+}
+/* Delete sits apart from Cancel / Save in the correction sheet's footer */
+.line-edit__delete {
+  margin-right: auto;
+}
+.combine-bar__help {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.85rem;
+}
+.combine-bar__actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+/* Repeats set aside from overlapping photos: checked by Amanda or not yet (Dec 16) */
+.tag--done {
+  background: #e6ead9;
+  color: var(--sage);
+  margin: 0;
+}
+.tag--todo {
+  background: transparent;
+  border: 1px dashed var(--gold);
+  color: var(--gold-deep);
+  margin: 0;
+}
+.reconcile-issues__actions {
+  align-items: center;
+  flex-wrap: wrap;
+}

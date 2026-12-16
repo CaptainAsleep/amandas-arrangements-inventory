@@ -68,6 +68,8 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
   const [pending, setPending] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [viewing, setViewing] = useState<string | null>(null);
+  /** A receipt line open for correcting (quantity, prices, delete). */
+  const [fixLine, setFixLine] = useState<string | null>(null);
   /** Pages added in this visit, offered for reading (the rest of a long receipt). */
   const [added, setAdded] = useState<AddedPage[]>([]);
   const [readingPages, setReadingPages] = useState(false);
@@ -273,19 +275,38 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
                   setCombineError(null);
                 }}
               >
-                {selecting ? 'Cancel' : 'Select'}
+                {selecting ? 'Done' : 'Combine lines…'}
               </button>
             )}
           </div>
         )}
+        {view === 'lines' && canEdit && s.lines > 0 && (
+          <p className="muted line-fix__hint" style={{ marginTop: 0 }}>
+            Tap a line to correct its quantity or price, or to delete it.
+          </p>
+        )}
         {selecting && (
-          <div className="combine-bar" role="region" aria-label="Combine for cataloging">
-            <span className="muted">
-              {picked.size ? `${picked.size} chosen` : 'Choose lines that are the same product.'}
+          <div className="combine-bar" role="region" aria-label="Combine lines">
+            <p className="combine-bar__help muted">
+              Tick two or more lines that are the same product, so you catalog them once as one item. Each line keeps its own price. To fix or
+              delete a line, tap Done and open the line.
+            </p>
+            <strong>{picked.size ? `${picked.size} chosen` : 'None chosen'}</strong>
+            <span className="combine-bar__actions">
+              <button
+                className="btn btn--small btn--quiet"
+                onClick={() => {
+                  setSelecting(false);
+                  setPicked(new Set());
+                  setCombineError(null);
+                }}
+              >
+                Cancel
+              </button>
+              <button className="btn btn--small" disabled={picked.size < 2} onClick={() => void combine()}>
+                Combine {picked.size >= 2 ? picked.size : ''} lines
+              </button>
             </span>
-            <button className="btn btn--small" disabled={picked.size < 2} onClick={() => void combine()}>
-              Combine for cataloging
-            </button>
             {combineError && <span className="form-error">{combineError}</span>}
           </div>
         )}
@@ -332,13 +353,13 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
                   onClick={(e) => {
                     if (fromControl(e) || (!canEdit && !l.overlap)) return;
                     if (l.overlap) setReviewLine(l.id);
-                    else if (t) setOpenTask(t.id);
+                    else setFixLine(l.id);
                   }}
                 >
                   <button
                     type="button"
                     className="line__main"
-                    onClick={() => (l.overlap ? setReviewLine(l.id) : t && setOpenTask(t.id))}
+                    onClick={() => (l.overlap ? setReviewLine(l.id) : setFixLine(l.id))}
                     disabled={!canEdit && !l.overlap}
                   >
                     <span className="row__title">
@@ -349,15 +370,19 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
                       {l.purchaseQty} × {formatMoney(l.actualPriceCents)}
                       {l.regularPriceCents ? ` (reg. ${formatMoney(l.regularPriceCents)})` : ''} = {formatMoney(lineTotal(l))}
                       {l.source?.section ? ` · section ${l.source.section}` : ''}
-                      {l.excluded ? ' · photographed twice, counted once' : ''}
+                      {l.excluded ? ` · photographed twice, counted once${l.overlap?.state === 'countOnce' ? ' (confirmed)' : ''}` : ''}
                       {!l.excluded && l.overlap?.state === 'review' ? ' · repeat or second purchase?' : ''}
                       {!l.excluded && l.overlap?.state === 'keepBoth' ? ' · kept as a separate purchase' : ''}
                     </span>
                   </button>
+                  {canEdit && t && !l.excluded && (
+                    <button type="button" className="text-btn line__open-task" onClick={() => setOpenTask(t.id)}>
+                      Catalog ›
+                    </button>
+                  )}
                   <span className="line__state line__state--quiet">
                     {l.excluded ? 'Set aside' : l.class === 'supplies' ? 'Supplies' : l.class === 'personal' ? 'Personal' : st === 'resolved' ? 'Placed' : st === 'partial' ? `${remainingUnits(l)} left` : 'To do'}
                   </span>
-                  <span />
                 </li>
               );
             })}
@@ -433,6 +458,20 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
         />
       )}
       {storeSheet && <StoreSheet retailer={r.retailer} setting={store} onClose={() => setStoreSheet(false)} />}
+      {fixLine &&
+        (() => {
+          const l = lines.find((x) => x.id === fixLine);
+          if (!l) return null;
+          return (
+            <LineEditSheet
+              receiptId={r.id}
+              seq={l.seq}
+              line={l}
+              inSplit={taskOfLine(l.id)?.kind === 'split'}
+              onClose={() => setFixLine(null)}
+            />
+          );
+        })()}
       {adding && <LineEditSheet receiptId={r.id} seq={(lines.at(-1)?.seq ?? 0) + 1} onClose={() => setAdding(false)} />}
       {selected && !reviewing && (
         <TaskSheet
@@ -621,10 +660,22 @@ function ReconcileSection({
           {rec.issues.map((i, k) => (
             <li key={k}>
               <IssueText i={i} differenceCents={d} />
-              {(i.kind === 'excluded' || i.kind === 'review' || i.kind === 'keptBoth') && (
-                <button className="link-button" onClick={() => onReview(i.line.id)}>
-                  {i.kind === 'review' ? 'Compare photos' : 'Review'}
-                </button>
+              {i.kind === 'excluded' && i.line.overlap?.state === 'countOnce' ? (
+                <span className="reconcile-issues__actions">
+                  <span className="tag tag--done">✓ Confirmed duplicate</span>
+                  <button className="link-button" onClick={() => onReview(i.line.id)}>
+                    Review
+                  </button>
+                </span>
+              ) : (
+                (i.kind === 'excluded' || i.kind === 'review' || i.kind === 'keptBoth') && (
+                  <span className="reconcile-issues__actions">
+                    {i.kind === 'excluded' && <span className="tag tag--todo">Not checked</span>}
+                    <button className="link-button" onClick={() => onReview(i.line.id)}>
+                      {i.kind === 'review' ? 'Compare photos' : 'Review'}
+                    </button>
+                  </span>
+                )
               )}
               {i.kind === 'doubled' && canEdit && (
                 <span className="reconcile-issues__actions">
@@ -671,7 +722,7 @@ function IssueText({ i, differenceCents: d }: { i: ReconcileIssue; differenceCen
         <span>
           {i.explains ? 'One potentially duplicated' : 'A'} {formatMoney(i.cents)} purchase{i.line.description ? ` (${i.line.description})` : ''} was set
           aside as photographed twice {seamLabel(i.line.overlap?.seam)}.
-          {i.explains
+          {i.explains && i.line.overlap?.state !== 'countOnce'
             ? i.together
               ? ' Together with the other lines set aside, it makes up exactly the difference: check none was bought twice.'
               : ' Its amount is exactly the difference: check it was not bought twice.'
