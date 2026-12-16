@@ -178,7 +178,31 @@ export const RETRY_DELAYS = [1500, 3000, 5000, 8000];
  */
 export function isRetryable(e: unknown): boolean {
   const m = String((e as Error)?.message ?? e);
-  return /\[(403|408|429|500|502|503|504)\b/.test(m) || /fetch-error|network|Failed to fetch/i.test(m);
+  return /\[(403|408|429|500|502|503|504)\b/.test(m) || /fetch-error|network|Failed to fetch|Load failed/i.test(m) || isCutOff(e);
+}
+
+/**
+ * The request was cut off before Google answered. On an iPhone this is what
+ * happens when the app goes to the background (screen locks, another app
+ * opens) mid-reading: Safari aborts the fetch with "Fetch is aborted".
+ * Also the SDK's own 3-minute time limit. Safe to send again.
+ */
+export function isCutOff(e: unknown): boolean {
+  const err = e as { name?: string; message?: string } | undefined;
+  return err?.name === 'AbortError' || /abort|timeout has expired/i.test(String(err?.message ?? e));
+}
+
+/** Resolves once the app is on screen again (at once if it already is). */
+function whenVisible(): Promise<void> {
+  if (typeof document === 'undefined' || document.visibilityState !== 'hidden') return Promise.resolve();
+  return new Promise((resolve) => {
+    const on = () => {
+      if (document.visibilityState === 'hidden') return;
+      document.removeEventListener('visibilitychange', on);
+      resolve();
+    };
+    document.addEventListener('visibilitychange', on);
+  });
 }
 
 export async function withRetries<T>(
@@ -192,6 +216,8 @@ export async function withRetries<T>(
     } catch (e) {
       if (attempt >= delays.length || !isRetryable(e)) throw e;
       console.warn(`Receipt reading: attempt ${attempt + 1} refused, retrying`, e);
+      // A reading cut off because the app went to the background resumes when Amanda comes back.
+      await whenVisible();
       await sleep(delays[attempt]!);
     }
   }
@@ -208,7 +234,8 @@ export function readingFailureReason(e: unknown): string {
   if (/\[429/.test(m)) return 'Google is busy (rate limit). Try again in a minute.';
   if (/\[404/.test(m)) return 'Reading model not found.';
   if (/\[403/.test(m)) return 'Google refused the request (403).';
-  if (/Failed to fetch|network|offline/i.test(m)) return 'No connection.';
+  if (isCutOff(e)) return 'The connection was cut off before the reading finished. Keep the app open while it reads, then try again.';
+  if (/Failed to fetch|Load failed|network|offline/i.test(m)) return 'No connection.';
   if (/JSON/i.test(m)) return 'The reading came back garbled.';
   return m.replace(/^FirebaseError:\s*/, '').slice(0, 120);
 }

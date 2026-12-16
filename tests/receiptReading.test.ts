@@ -192,6 +192,19 @@ describe('retrying refused readings', async () => {
     expect(isRetryable(new Error('AI: ... [400 ] Invalid argument'))).toBe(false);
     expect(isRetryable(new Error('AI: ... [429 ] Resource exhausted'))).toBe(true);
   });
+  it('retries a reading Safari cut off ("Fetch is aborted") and explains it if it keeps happening', async () => {
+    const { readingFailureReason } = await import('../src/media/readReceipt');
+    const aborted = Object.assign(new Error('Fetch is aborted'), { name: 'AbortError' });
+    expect(isRetryable(aborted)).toBe(true);
+    expect(isRetryable(new Error('Load failed'))).toBe(true);
+    let n = 0;
+    const out = await withRetries(async () => {
+      if (++n < 2) throw aborted;
+      return 'read';
+    }, [1], async () => {});
+    expect(out).toBe('read');
+    expect(readingFailureReason(aborted)).toMatch(/cut off/);
+  });
 });
 
 describe('Hobby Lobby sale lines (real receipt, Dec 1 2026)', () => {
