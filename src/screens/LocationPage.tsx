@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useInventory } from '../data/InventoryProvider';
-import { fullnessLabel, locationName, photoReminderReason, placePath, type Location } from '../data/model';
+import { fullnessLabel, locationName, photoReminderReason, placePath, summarizeArrangement, type Location } from '../data/model';
+import { StoredImage } from '../media/StoredImage';
 import { closeTote, openTote } from '../data/openTotes';
 import { confirmTotePhoto, setFullness, updateLocation } from '../data/ops';
 import { useAuth } from '../lib/auth';
@@ -29,7 +30,11 @@ export function LocationPage({ kind }: { kind: 'tote' | 'staging' }) {
 }
 
 function LocationView({ loc }: { loc: Location }) {
-  const { db, vocab, placeById, holdings } = useInventory();
+  const { db, vocab, placeById, holdings, locations, productById } = useInventory();
+  // A tote can hold whole arrangements alongside loose pieces (Dec 16).
+  const arrangements = locations
+    .filter((l) => l.kind === 'arrangement' && l.status === 'active' && l.within?.kind === 'location' && l.within.id === loc.id)
+    .sort((a, b) => a.label.localeCompare(b.label));
   const { canEdit } = useAuth();
   const { queue, summary } = useUploads();
   const navigate = useNavigate();
@@ -83,7 +88,34 @@ function LocationView({ loc }: { loc: Location }) {
           </button>
         )}
       </h2>
-      <Contents locationId={loc.id} onAdd={canEdit ? () => setAdding(true) : undefined} />
+      <Contents
+        locationId={loc.id}
+        onAdd={canEdit && !arrangements.length ? () => setAdding(true) : undefined}
+        emptyText={arrangements.length ? 'No loose pieces recorded here.' : undefined}
+      />
+      {arrangements.length > 0 && (
+        <>
+          <h3 className="sub-group" style={{ marginTop: '1rem' }}>
+            Arrangements in here
+          </h3>
+          <ul className="rows">
+            {arrangements.map((a) => {
+              const s = summarizeArrangement(a.id, holdings, productById);
+              return (
+                <li key={a.id} className="row">
+                  <StoredImage path={a.photo?.thumb} alt="" />
+                  <div className="row__main">
+                    <Link className="row__title" to={`/arrangements/${a.id}`}>
+                      {a.label}
+                    </Link>
+                    <div className="card__meta">{plural(s.pieces, 'piece')} recorded</div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
     </div>
   );
 
@@ -96,7 +128,8 @@ function LocationView({ loc }: { loc: Location }) {
         subtitle={
           <>
             {isTote && loc.label ? <>{loc.label} · </> : null}
-            {isTote ? placePath(placeById, loc.placeId) || 'Place not set' : 'Temporary place'} · {plural(pieces, 'piece')}
+            {isTote ? placePath(placeById, loc.placeId) || 'Place not set' : 'Temporary place'} · {plural(pieces, arrangements.length ? 'loose piece' : 'piece')}
+            {arrangements.length > 0 && ` · ${plural(arrangements.length, 'arrangement')}`}
           </>
         }
         actions={

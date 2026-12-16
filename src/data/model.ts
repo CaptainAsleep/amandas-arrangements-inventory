@@ -4,6 +4,7 @@
  */
 import type { StoredPhoto } from '../media/queue';
 import type { Status } from '../domain/types';
+import type { ArrangementWithin } from '../domain/stock';
 import type { Vocab, VocabListKey } from '../domain/vocab';
 import { ALL_FIELDS, type Attrs } from '../domain/classification';
 
@@ -30,7 +31,7 @@ export interface Place {
 
 export interface Location {
   id: string;
-  kind: 'tote' | 'staging' | 'client' | 'test';
+  kind: 'tote' | 'staging' | 'client' | 'test' | 'arrangement';
   /** Totes: "001". Staging: empty. */
   code: string;
   label: string;
@@ -45,6 +46,12 @@ export interface Location {
   photoFullness?: Fullness | null;
   changesSincePhoto?: number;
   status: 'active' | 'retired';
+  // ----- arrangements only (kind 'arrangement'; label = name, description = notes) -----
+  /** Where the arrangement itself is: on display at home, or in a tote or staging area. */
+  within?: ArrangementWithin | null;
+  seasons?: string[];
+  /** A finished arrangement can take weeks to catalog. Never blocks a receipt or a move. */
+  catalog?: 'partial' | 'complete';
 }
 
 export interface ProductValue {
@@ -131,6 +138,7 @@ export function nextToteCode(locations: Pick<Location, 'kind' | 'code'>[]): stri
 }
 
 export function locationName(l: Pick<Location, 'kind' | 'code' | 'label'>): string {
+  if (l.kind === 'arrangement') return l.label || 'Unnamed arrangement';
   if (l.kind === 'tote') return l.label ? `Tote ${l.code} · ${l.label}` : `Tote ${l.code}`;
   return l.label || 'Unnamed';
 }
@@ -224,4 +232,68 @@ export function mergedFieldValue(
 export function termName(vocab: Vocab, key: VocabListKey, id: string | null | undefined): string {
   if (!id) return '';
   return (vocab[key] as { id: string; name: string }[]).find((t) => t.id === id)?.name ?? id;
+}
+
+// ---------- arrangements ----------
+
+export const CATALOG_LABELS = { partial: 'Partially cataloged', complete: 'Fully cataloged' } as const;
+
+/** The page for any location: a tote, staging area or arrangement. */
+export function locationLink(l: Pick<Location, 'id' | 'kind' | 'code'>): string {
+  if (l.kind === 'tote') return `/totes/${l.code}`;
+  if (l.kind === 'arrangement') return `/arrangements/${l.id}`;
+  return `/staging/${l.id}`;
+}
+
+/** The tote or staging area an arrangement sits in; null when it's at home or unknown. */
+export function arrangementContainer(l: Pick<Location, 'within'>, locationById: Map<string, Location>): Location | null {
+  return l.within?.kind === 'location' ? (locationById.get(l.within.id) ?? null) : null;
+}
+
+/** "On display at home" · "In Tote 012" · "Where not set". */
+export function arrangementWhere(l: Pick<Location, 'within'>, locationById: Map<string, Location>): string {
+  if (l.within?.kind === 'home') return 'On display at home';
+  const c = arrangementContainer(l, locationById);
+  return c ? `In ${locationName(c)}` : 'Where not set';
+}
+
+/**
+ * Where to physically find pieces held at a location, in words. For an
+ * arrangement: "In Christmas Centerpiece · on display at home" or
+ * "In Winter Urn · Tote 012 · Storage unit › Shelf 2". Moving the arrangement
+ * changes this without touching its pieces.
+ */
+export function wherePieces(locationId: string, locationById: Map<string, Location>, places: Map<string, Place>): { name: string; detail: string } {
+  const l = locationById.get(locationId);
+  if (!l) return { name: 'Unknown place', detail: '' };
+  if (l.kind === 'arrangement') {
+    const c = arrangementContainer(l, locationById);
+    const detail =
+      l.within?.kind === 'home'
+        ? 'Arrangement · on display at home'
+        : c
+          ? ['Arrangement', locationName(c), c.kind === 'tote' ? placePath(places, c.placeId) : ''].filter(Boolean).join(' · ')
+          : 'Arrangement';
+    return { name: `In ${locationName(l)}`, detail };
+  }
+  if (l.kind === 'tote') return { name: locationName(l), detail: placePath(places, l.placeId) || 'Place not set' };
+  return { name: locationName(l), detail: l.kind === 'staging' ? 'Staging' : '' };
+}
+
+export interface ArrangementSummary {
+  pieces: number;
+  kinds: number;
+  /** Color ids represented by its cataloged pieces, most pieces first. */
+  colors: string[];
+}
+
+export function summarizeArrangement(id: string, holdings: HoldingRow[], productById: Map<string, Product>): ArrangementSummary {
+  const here = holdings.filter((h) => h.locationId === id && h.qty > 0);
+  const colorCount = new Map<string, number>();
+  for (const h of here) for (const c of productById.get(h.productId)?.colors ?? []) colorCount.set(c, (colorCount.get(c) ?? 0) + h.qty);
+  return {
+    pieces: here.reduce((n, h) => n + h.qty, 0),
+    kinds: new Set(here.map((h) => h.productId)).size,
+    colors: [...colorCount.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c),
+  };
 }

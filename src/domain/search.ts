@@ -17,6 +17,7 @@
 import type { HoldingRow, Location, Place, Product } from '../data/model';
 import { CATEGORIES, ID, applicableKeys, idsOf, type ColorTerm } from './classification';
 import type { Vocab } from './vocab';
+import { countsAvailable } from './types';
 
 export interface Filters {
   text: string;
@@ -103,8 +104,12 @@ function locationIds(p: Product, ctx: SearchContext): string[] {
   const out = new Set<string>();
   for (const h of ctx.holdingsByProduct.get(p.id) ?? []) {
     out.add(h.locationId);
+    // In an arrangement: also the tote or staging area the arrangement is in now (Dec 16).
+    const l = ctx.locationById.get(h.locationId);
+    const box = l?.kind === 'arrangement' && l.within?.kind === 'location' ? ctx.locationById.get(l.within.id) : undefined;
+    if (box) out.add(box.id);
     // and every place above the tote, so "Storage unit" finds what's on its shelves
-    let place = ctx.locationById.get(h.locationId)?.placeId;
+    let place = (box ?? l)?.placeId;
     const seen = new Set<string>();
     while (place && !seen.has(place)) {
       seen.add(place);
@@ -161,7 +166,8 @@ export function facetValues(p: Product, facet: Facet, ctx: SearchContext): strin
 export function searchableText(p: Product, ctx: SearchContext): string {
   const where = (ctx.holdingsByProduct.get(p.id) ?? []).flatMap((h) => {
     const l = ctx.locationById.get(h.locationId);
-    return l ? [l.code, l.kind === 'tote' ? `tote ${l.code}` : '', l.label] : [];
+    const box = l?.kind === 'arrangement' && l.within?.kind === 'location' ? ctx.locationById.get(l.within.id) : undefined;
+    return [l, box].flatMap((x) => (x ? [x.code, x.kind === 'tote' ? `tote ${x.code}` : '', x.label] : []));
   });
   return [p.name, p.description, ...where].join(' ').toLowerCase();
 }
@@ -251,7 +257,7 @@ export interface LocationSection {
   pieces: number;
 }
 
-const KIND_ORDER: Record<string, number> = { tote: 0, staging: 1, client: 2 };
+const KIND_ORDER: Record<string, number> = { tote: 0, staging: 1, arrangement: 2, client: 3 };
 
 /**
  * By Tote view: where the matching products physically are. Only the matching
@@ -266,7 +272,7 @@ export function byLocation(products: Product[], ctx: Pick<SearchContext, 'holdin
     for (const h of rows) {
       const cur = perLoc.get(h.locationId) ?? { qty: 0, available: 0 };
       cur.qty += h.qty;
-      if (h.status === 'available') cur.available += h.qty;
+      if (countsAvailable(h.locationId, h.status)) cur.available += h.qty;
       perLoc.set(h.locationId, cur);
     }
     if (!perLoc.size) {
@@ -290,7 +296,7 @@ export function byLocation(products: Product[], ctx: Pick<SearchContext, 'holdin
       if (!a.location) return 1;
       if (!b.location) return -1;
       const k = (KIND_ORDER[a.location.kind] ?? 9) - (KIND_ORDER[b.location.kind] ?? 9);
-      return k || a.location.code.localeCompare(b.location.code, undefined, { numeric: true });
+      return k || a.location.code.localeCompare(b.location.code, undefined, { numeric: true }) || a.location.label.localeCompare(b.location.label);
     });
 }
 

@@ -119,7 +119,9 @@
   bottom: 0;
   z-index: 10;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  /* Six tabs (Arrangements added Dec 16): each as wide as its label, spread evenly. */
+  grid-template-columns: repeat(6, minmax(44px, auto));
+  justify-content: space-evenly;
   height: calc(var(--nav-h) + var(--safe-bottom));
   padding-bottom: var(--safe-bottom);
   background: var(--cream);
@@ -156,7 +158,7 @@
     order: -1;
     height: auto;
     padding: 0;
-    grid-template-columns: repeat(5, auto);
+    grid-template-columns: repeat(6, auto);
     justify-content: center;
     gap: 2.5rem;
     background: transparent;
@@ -1525,6 +1527,17 @@ div.photo-block__empty {
 .tab {
   font-size: 0.72rem;
 }
+@media (max-width: 899px) {
+  .tab {
+    letter-spacing: 0;
+    padding: 0 1px;
+  }
+}
+@media (max-width: 370px) {
+  .tab {
+    font-size: 0.64rem;
+  }
+}
 .field__label,
 .chips legend,
 .details dt,
@@ -2774,4 +2787,33 @@ input[type='date']::-webkit-calendar-picker-indicator {
 .reconcile-issues__actions {
   align-items: center;
   flex-wrap: wrap;
+}
+
+/* Arrangements (Dec 16) */
+.arr-status {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.arr-status .tag {
+  margin: 0;
+}
+.tag--arr {
+  background: #efe7f0;
+  color: #6b4a6e;
+}
+.arr-list {
+  list-style: none;
+  margin: 0.25rem 0 0;
+  padding: 0;
+}
+.arr-list li {
+  margin: 0.15rem 0;
+}
+.arr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: -0.25rem 0 0.75rem;
 }

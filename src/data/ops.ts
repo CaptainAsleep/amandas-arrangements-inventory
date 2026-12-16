@@ -20,6 +20,8 @@ import {
   type Firestore,
 } from 'firebase/firestore';
 import { SCOPED_LISTS } from '../domain/classification';
+import { ARRANGEMENT_PREFIX } from '../domain/types';
+import type { ArrangementWithin } from '../domain/stock';
 import { addTerm, reorderTerms, type PackingGroup, type Term, type Vocab, type VocabListKey } from '../domain/vocab';
 import { mergedFieldValue, nextToteCode, vocabField, type Fullness, type Location, type Place, type Product, type Reserve } from './model';
 
@@ -176,6 +178,40 @@ export async function noteToteChange(db: Firestore, locationId: string, opts: { 
 /** "Photo still represents contents" (R11a). */
 export async function confirmTotePhoto(db: Firestore, tote: Location): Promise<void> {
   await updateLocation(db, tote.id, { photoConfirmedAt: new Date().toISOString(), changesSincePhoto: 0, photoFullness: tote.fullness });
+}
+
+// ---------- arrangements ----------
+
+export interface NewArrangement {
+  name: string;
+  within: ArrangementWithin | null;
+  seasons?: string[];
+  notes?: string;
+}
+
+/**
+ * Creates an arrangement: a named container that holds pieces (Amanda,
+ * Dec 16). It starts "Partially cataloged" and empty; pieces are added later
+ * through the usual placement flow, from receipts or from inventory.
+ */
+export async function createArrangement(db: Firestore, input: NewArrangement): Promise<string> {
+  if (!input.name.trim()) throw new Error('Give the arrangement a name.');
+  const id = `${ARRANGEMENT_PREFIX}${crypto.randomUUID()}`;
+  const arr: Omit<Location, 'id'> = {
+    kind: 'arrangement',
+    code: '',
+    label: input.name.trim(),
+    description: input.notes?.trim() ?? '',
+    placeId: null,
+    packingGroupId: null,
+    fullness: null,
+    status: 'active',
+    within: input.within,
+    seasons: input.seasons ?? [],
+    catalog: 'partial',
+  };
+  await setDoc(doc(db, 'locations', id), { ...arr, createdAt: serverTimestamp() });
+  return id;
 }
 
 // ---------- products ----------

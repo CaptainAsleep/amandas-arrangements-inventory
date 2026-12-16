@@ -1,4 +1,4 @@
-export type IconName = 'search' | 'tote' | 'receipt' | 'table' | 'settings' | 'camera' | 'plus' | 'chevron' | 'image' | 'filter';
+export type IconName = 'search' | 'tote' | 'receipt' | 'table' | 'settings' | 'camera' | 'plus' | 'chevron' | 'image' | 'filter' | 'vase';
 
 /** Thin-line icons drawn to sit quietly beside the serif type. */
 export function Icon({ name, size }: { name: IconName; size?: number }) {
@@ -58,4 +58,13 @@ const PATHS: Record<IconName, React.ReactNode> = {
     </>
   ),
   filter: <path d="M4 6h16M7 12h10M10 18h4" />,
+  vase: (
+    <>
+      <path d="M9 13h6l-.6 6.4a1.8 1.8 0 0 1-1.8 1.6h-1.2a1.8 1.8 0 0 1-1.8-1.6z" />
+      <path d="M12 13V7M12 10c-1.6-.3-3-1.6-3.3-3.4M12 9c1.4-.2 2.8-1.3 3.2-3" />
+      <circle cx="12" cy="5.2" r="1.7" />
+      <circle cx="8.4" cy="5.6" r="1.3" />
+      <circle cx="15.6" cy="5" r="1.3" />
+    </>
+  ),
 };

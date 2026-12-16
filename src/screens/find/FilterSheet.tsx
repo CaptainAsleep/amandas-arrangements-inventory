@@ -292,6 +292,10 @@ export function useFacetOptions(): Record<
         .filter((l) => l.kind === 'tote')
         .sort((a, b) => a.code.localeCompare(b.code))
         .map((l) => ({ id: l.id, name: `Tote ${l.code}` })),
+      ...live
+        .filter((l) => l.kind === 'arrangement')
+        .sort((a, b) => a.label.localeCompare(b.label))
+        .map((l) => ({ id: l.id, name: locationName(l) })),
     ],
   };
 }

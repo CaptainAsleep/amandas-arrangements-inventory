@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useInventory } from '../../data/InventoryProvider';
-import { locationName, placePath, type HoldingRow } from '../../data/model';
+import { locationLink, wherePieces, type HoldingRow } from '../../data/model';
 import { STATUS_LABELS } from '../../domain/types';
 
 /** R14: every place an item is, with the path to each tote's physical location. */
@@ -14,11 +14,14 @@ export function ItemLocations({ holdings, highlight }: { holdings: HoldingRow[];
     <ul className="where">
       {rows.map((h) => {
         const l = locationById.get(h.locationId);
-        const to = l?.kind === 'tote' ? `/totes/${l.code}` : `/staging/${h.locationId}`;
-        const path = l?.kind === 'tote' ? placePath(placeById, l.placeId) : '';
+        const to = l ? locationLink(l) : `/staging/${h.locationId}`;
+        // In an arrangement: "In Winter Urn" with where the arrangement is now (Dec 16).
+        const w = wherePieces(h.locationId, locationById, placeById);
+        const path = l?.kind === 'tote' ? w.detail.replace(/^Place not set$/, '') : l?.kind === 'arrangement' ? w.detail.replace(/^Arrangement · /, '') : '';
+        const hit = highlight?.has(h.locationId) || (l?.within?.kind === 'location' && highlight?.has(l.within.id));
         return (
-          <li key={h.id} className={highlight?.has(h.locationId) ? 'where--hit' : undefined}>
-            <Link to={to}>{l ? (l.kind === 'tote' ? `Tote ${l.code}` : locationName(l)) : 'Unknown place'}</Link>
+          <li key={h.id} className={hit ? 'where--hit' : undefined}>
+            <Link to={to}>{l ? (l.kind === 'tote' ? `Tote ${l.code}` : w.name) : 'Unknown place'}</Link>
             <span className="where__qty">×{h.qty}</span>
             {h.status !== 'available' && <span className="tag tag--status">{STATUS_LABELS[h.status]}</span>}
             {path && <span className="where__path">{path}</span>}

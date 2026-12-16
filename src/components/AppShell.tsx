@@ -9,6 +9,7 @@ import { UploadStatus } from '../media/UploadStatus';
 const TABS: { to: string; label: string; icon: IconName }[] = [
   { to: '/find', label: 'Find', icon: 'search' },
   { to: '/totes', label: 'Totes', icon: 'tote' },
+  { to: '/arrangements', label: 'Arrangements', icon: 'vase' },
   { to: '/receipts', label: 'Receipts', icon: 'receipt' },
   { to: '/staging', label: 'Staging', icon: 'table' },
   { to: '/settings', label: 'Settings', icon: 'settings' },

@@ -93,13 +93,30 @@ export interface Holding {
   lastOp: string;
 }
 
-export type MovementType = 'intake' | 'move' | 'status' | 'retire' | 'receiptMatch' | 'undo';
+export type MovementType = 'intake' | 'move' | 'status' | 'retire' | 'receiptMatch' | 'undo' | 'arrangementMove';
 
 export function holdingId(productId: string, locationId: string, status: Status): string {
   return `${productId}__${locationId}__${status}`;
 }
 
-/** Owned = everything not retired. Available = status 'available' only. */
-export function countsToward(status: Status): { owned: 1; available: 0 | 1 } {
-  return { owned: 1, available: status === 'available' ? 1 : 0 };
+/**
+ * Arrangements (Amanda, Dec 16) are locations whose ids start with this
+ * prefix. Pieces inside one keep their own identity, quantity, purchases and
+ * status, but aren't available for individual use until she takes them out.
+ * The prefix lets stock writes tell that without an extra read.
+ */
+export const ARRANGEMENT_PREFIX = 'arr-';
+export const isArrangementId = (locationId: string): boolean => locationId.startsWith(ARRANGEMENT_PREFIX);
+
+/** Whether pieces held here with this status count as available individually. */
+export function countsAvailable(locationId: string, status: Status): boolean {
+  return status === 'available' && !isArrangementId(locationId);
+}
+
+/**
+ * Owned = everything not retired. Available = status 'available' and not
+ * inside an arrangement.
+ */
+export function countsToward(status: Status, locationId = ''): { owned: 1; available: 0 | 1 } {
+  return { owned: 1, available: countsAvailable(locationId, status) ? 1 : 0 };
 }

@@ -8,7 +8,7 @@ import { formatMoney, lineTotal, needsOverlapReview, parseMoney, unitCost, type 
 import { storeSetting, type CatalogTask, type StoredTask } from '../../domain/tasks';
 import { plural } from '../../lib/format';
 import { createProduct, newOpId, UndoBlocked } from '../../domain/stock';
-import { STATUSES, STATUS_LABELS, type Status } from '../../domain/types';
+import { STATUSES, STATUS_LABELS, isArrangementId, type Status } from '../../domain/types';
 import { useActor } from '../../lib/auth';
 import { CaptureButton } from '../../media/CaptureButton';
 import { useUploads } from '../../media/UploadsProvider';
@@ -682,7 +682,12 @@ function PlaceSheet({
       toast({
         text: `✓ ${total} piece${total === 1 ? '' : 's'} of ${name} placed in ${where.map((l) => locationName(l)).join(' and ')}.`,
         // The tote photo stays optional and out of the way: one tap to its page if she wants it.
-        link: totes.length === 1 ? { to: `/totes/${totes[0]!.code}`, label: 'Tote photo' } : undefined,
+        link:
+          where.length === 1 && where[0]!.kind === 'arrangement'
+            ? { to: `/arrangements/${where[0]!.id}`, label: 'Open arrangement' }
+            : totes.length === 1
+              ? { to: `/totes/${totes[0]!.code}`, label: 'Tote photo' }
+              : undefined,
       });
       onClose();
       return;
@@ -795,7 +800,7 @@ function PlaceSheet({
           )}
           <p className="muted" style={{ margin: 0 }}>
             {/* While saving, the live count drops to 0 before the sheet closes; don't flash it. */}
-            {busy ? `Placing ${total}…` : `${left} to place.${left > 1 ? ' Split between totes and staging as you put them away.' : ''}`}
+            {busy ? `Placing ${total}…` : `${left} to place.${left > 1 ? ' Split between totes, staging and arrangements as you put them away.' : ''}`}
           </p>
           {rows.map((r, i) => (
             <div key={i} className="placement">
@@ -807,7 +812,8 @@ function PlaceSheet({
                 <select value={r.status} onChange={(e) => setRow(i, { status: e.target.value as Status })} aria-label="Status">
                   {STATUSES.map((st) => (
                     <option key={st} value={st}>
-                      {STATUS_LABELS[st]}
+                      {/* In an arrangement "available" just means in good shape (Dec 16). */}
+                      {st === 'available' && isArrangementId(r.locationId) ? 'Good condition' : STATUS_LABELS[st]}
                     </option>
                   ))}
                 </select>

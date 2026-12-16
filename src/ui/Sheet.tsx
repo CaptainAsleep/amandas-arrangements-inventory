@@ -9,19 +9,28 @@ interface Props {
   footer?: ReactNode;
 }
 
-/** Bottom sheet on phones, centered panel on wider screens. Esc and backdrop close it. */
+/**
+ * Bottom sheet on phones, centered panel on wider screens. Esc and backdrop close it.
+ * Sheets can stack (e.g. "+ New arrangement" over a receipt placement): Esc
+ * closes only the top one, and the page stays locked until the last closes.
+ */
 export function Sheet({ title, open, onClose, children, footer }: Props) {
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
     const prev = document.activeElement as HTMLElement | null;
     panel.current?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const isTop = () => {
+      const all = document.querySelectorAll('.sheet-backdrop');
+      return all[all.length - 1] === panel.current?.parentElement;
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && isTop() && onClose();
     document.addEventListener('keydown', onKey);
     document.body.style.overflow = 'hidden';
     return () => {
       document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = '';
+      // Still another sheet open underneath? Keep the page locked.
+      if (document.querySelectorAll('.sheet-backdrop').length <= 1) document.body.style.overflow = '';
       prev?.focus?.();
     };
   }, [open, onClose]);

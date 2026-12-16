@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { useInventory } from '../data/InventoryProvider';
-import { locationName, missingForComplete, placePath, termName, type Product } from '../data/model';
+import { locationLink, missingForComplete, termName, wherePieces, type Product } from '../data/model';
 import { updateProduct } from '../data/ops';
 import { STATUS_LABELS, type Acquisition, type Retirement, type Status } from '../domain/types';
 import type { VocabListKey } from '../domain/vocab';
@@ -168,15 +168,16 @@ function ProductView({ p }: { p: Product }) {
               <ul className="rows">
                 {here.map((h) => {
                   const loc = locationById.get(h.locationId);
-                  const link = loc?.kind === 'tote' ? `/totes/${loc.code}` : `/staging/${h.locationId}`;
+                  const link = loc ? locationLink(loc) : `/staging/${h.locationId}`;
+                  const w = wherePieces(h.locationId, locationById, placeById);
                   return (
                     <li key={h.id} className="row row--noimg">
                       <div className="row__main">
                         <Link className="row__title" to={link}>
-                          {loc ? locationName(loc) : h.locationId}
+                          {w.name}
                         </Link>
                         <div className="card__meta">
-                          {loc?.kind === 'tote' ? placePath(placeById, loc.placeId) || 'Place not set' : 'Staging'}
+                          {w.detail}
                           {h.status !== 'available' && (
                             <span className="tag tag--status" style={{ marginLeft: '0.5rem' }}>
                               {STATUS_LABELS[h.status]}

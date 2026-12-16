@@ -27,6 +27,8 @@ import {
 import { allocateRetirements, AllocationError, lotOrder, type RetirementForAllocation } from './fifo';
 import {
   MATCHABLE_SOURCES,
+  countsAvailable,
+  isArrangementId,
   holdingId,
   type Acquisition,
   type AcquisitionSource,
@@ -248,7 +250,7 @@ export async function addStock(db: Firestore, actor: Actor, input: AddStockInput
     source: acq.source,
   });
   changeHolding(db, batch, opId, input.productId, input.locationId, status, input.qty);
-  changeCounts(db, batch, opId, input.productId, input.qty, status === 'available' ? input.qty : 0);
+  changeCounts(db, batch, opId, input.productId, input.qty, countsAvailable(input.locationId, status) ? input.qty : 0);
   batch.set(doc(db, 'acquisitions', opId), {
     productId: input.productId,
     units: input.qty,
@@ -305,7 +307,8 @@ export async function transfer(db: Firestore, actor: Actor, input: TransferInput
   });
   changeHolding(db, batch, opId, input.productId, from.locationId, from.status, -input.qty);
   changeHolding(db, batch, opId, input.productId, to.locationId, to.status, input.qty);
-  const availDelta = (to.status === 'available' ? input.qty : 0) - (from.status === 'available' ? input.qty : 0);
+  const availDelta =
+    (countsAvailable(to.locationId, to.status) ? input.qty : 0) - (countsAvailable(from.locationId, from.status) ? input.qty : 0);
   changeCounts(db, batch, opId, input.productId, 0, availDelta);
   await batch.commit();
   return opId;
@@ -387,7 +390,7 @@ export async function retireStock(db: Firestore, actor: Actor, input: RetireInpu
     reason: input.reason.trim(),
   });
   changeHolding(db, batch, opId, input.productId, input.locationId, input.status, -input.qty);
-  changeCounts(db, batch, opId, input.productId, -input.qty, input.status === 'available' ? -input.qty : 0);
+  changeCounts(db, batch, opId, input.productId, -input.qty, countsAvailable(input.locationId, input.status) ? -input.qty : 0);
   batch.set(doc(db, 'retirements', opId), {
     productId: input.productId,
     qty: input.qty,
@@ -584,7 +587,7 @@ export async function undoReceiptLot(db: Firestore, actor: Actor, input: UndoLot
       undoes: input.lotId,
     });
     changeHolding(db, batch, opId, productId, plan.locationId!, plan.status!, -plan.units);
-    changeCounts(db, batch, opId, productId, -plan.units, plan.status === 'available' ? -plan.units : 0);
+    changeCounts(db, batch, opId, productId, -plan.units, countsAvailable(plan.locationId!, plan.status!) ? -plan.units : 0);
     batch.update(lotRef, { units: 0, undoneBy: opId, lastOp: opId });
     updated = lots.map((l) => (l.id === input.lotId ? { ...l, units: 0 } : l));
   } else {
@@ -604,4 +607,31 @@ export async function undoReceiptLot(db: Firestore, actor: Actor, input: UndoLot
   input.extra?.(batch, opId, plan.units);
   await batch.commit();
   return plan.units;
+}
+
+// ---------- moving a whole arrangement ----------
+
+export type ArrangementWithin = { kind: 'home' } | { kind: 'location'; id: string };
+
+/**
+ * Moves or deploys an arrangement as a unit (Amanda, Dec 16). Its pieces stay
+ * held in the arrangement, so where to find them follows automatically and no
+ * quantity, purchase or cost changes. The ledger records the move.
+ */
+export async function moveArrangement(
+  db: Firestore,
+  actor: Actor,
+  input: { arrangementId: string; from: ArrangementWithin | null; to: ArrangementWithin; opId?: string },
+): Promise<string> {
+  if (input.to.kind === 'location' && isArrangementId(input.to.id)) throw new StockError('An arrangement can’t go inside another arrangement.');
+  const opId = input.opId ?? newOpId();
+  const batch = writeBatch(db);
+  writeMovement(db, batch, opId, actor, 'arrangementMove', {
+    arrangementId: input.arrangementId,
+    from: input.from,
+    to: input.to,
+  });
+  batch.update(doc(db, 'locations', input.arrangementId), { within: input.to, lastOp: opId, updatedAt: serverTimestamp() });
+  await batch.commit();
+  return opId;
 }

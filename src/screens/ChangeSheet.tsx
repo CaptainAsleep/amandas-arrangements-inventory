@@ -102,7 +102,11 @@ export function ChangeSheet({
       }
     >
       <p className="muted" style={{ margin: 0 }}>
-        {max} {STATUS_LABELS[status].toLowerCase()} in {here ? locationName(here) : 'this place'}.
+        {max}
+        {/* Pieces in an arrangement aren't "available" individually; only an unusual status is worth saying. */}
+        {here?.kind === 'arrangement' && status === 'available' ? '' : ` ${STATUS_LABELS[status].toLowerCase()}`} in{' '}
+        {here ? locationName(here) : 'this place'}.
+        {here?.kind === 'arrangement' && ' Moving them out makes them available individually again.'}
       </p>
       <div className="chips__list" role="radiogroup" aria-label="What to do">
         {(['move', 'status', 'retire'] as Action[]).map((a) => (

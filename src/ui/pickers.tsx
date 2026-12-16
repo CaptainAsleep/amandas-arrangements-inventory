@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { createStaging, createTote } from '../data/ops';
 import { useAuth } from '../lib/auth';
 import { useInventory } from '../data/InventoryProvider';
-import { locationName, placePath } from '../data/model';
+import { arrangementWhere, locationName, placePath } from '../data/model';
+import { ArrangementSheet } from '../screens/arrangements/ArrangementSheet';
 
 /** All storage places as readable paths, deepest last. */
 export function PlaceSelect({ value, onChange, id, emptyLabel = 'Not assigned yet' }: { value: string | null; onChange: (id: string | null) => void; id?: string; emptyLabel?: string }) {
@@ -21,9 +22,11 @@ export function PlaceSelect({ value, onChange, id, emptyLabel = 'Not assigned ye
 }
 
 /**
- * Totes and staging areas (and, later, client homes). With `allowCreate`, a
- * new tote or staging area can be made here without leaving the item being
- * placed (Amanda, Dec 15).
+ * Totes, staging areas and arrangements (and, later, client homes). With
+ * `allowCreate`, a new tote, staging area or arrangement can be made here
+ * without leaving the item being placed (Amanda, Dec 15 and 16). A new
+ * arrangement opens over the current sheet; saving it comes straight back
+ * with it chosen and everything else as it was.
  */
 export function LocationSelect({
   value,
@@ -38,7 +41,7 @@ export function LocationSelect({
   id?: string;
   allowCreate?: boolean;
 }) {
-  const { db, locations } = useInventory();
+  const { db, locations, locationById } = useInventory();
   const { canEdit } = useAuth();
   const [naming, setNaming] = useState(false);
   const [label, setLabel] = useState('');
@@ -48,6 +51,8 @@ export function LocationSelect({
   const totes = active.filter((l) => l.kind === 'tote').sort((a, b) => a.code.localeCompare(b.code));
   const staging = active.filter((l) => l.kind === 'staging').sort((a, b) => a.label.localeCompare(b.label));
   const clients = active.filter((l) => l.kind === 'client');
+  const arrangements = active.filter((l) => l.kind === 'arrangement').sort((a, b) => a.label.localeCompare(b.label));
+  const [arranging, setArranging] = useState(false);
   const creating = allowCreate && canEdit && db;
 
   async function pick(v: string) {
@@ -64,6 +69,11 @@ export function LocationSelect({
     }
     if (v === '__staging') {
       setNaming(true);
+      return;
+    }
+    if (v === '__arrangement') {
+      setNaming(false);
+      setArranging(true);
       return;
     }
     setMade(null);
@@ -106,6 +116,15 @@ export function LocationSelect({
             ))}
           </optgroup>
         )}
+        {!!arrangements.length && (
+          <optgroup label="Arrangements">
+            {arrangements.map((l) => (
+              <option key={l.id} value={l.id}>
+                {locationName(l)} · {arrangementWhere(l, locationById).replace(/^On display at home$/, 'at home').replace(/^In /, 'in ')}
+              </option>
+            ))}
+          </optgroup>
+        )}
         {!!clients.length && (
           <optgroup label="Client homes">
             {clients.map((l) => (
@@ -119,6 +138,7 @@ export function LocationSelect({
           <optgroup label="New">
             <option value="__tote">+ New tote</option>
             <option value="__staging">+ New staging area…</option>
+            <option value="__arrangement">+ New arrangement…</option>
           </optgroup>
         )}
       </select>
@@ -134,6 +154,15 @@ export function LocationSelect({
         </div>
       )}
       {made && <p className="muted inline-create__note">{made}</p>}
+      {arranging && (
+        <ArrangementSheet
+          onClose={() => setArranging(false)}
+          onSaved={(newId, name) => {
+            onChange(newId);
+            setMade(`Arrangement “${name}” made. Its other pieces can be added any time.`);
+          }}
+        />
+      )}
     </>
   );
 }

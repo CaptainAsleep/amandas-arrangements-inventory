@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useInventory } from '../../data/InventoryProvider';
-import { fullnessLabel, locationName, missingForComplete, placePath, type HoldingRow, type Product } from '../../data/model';
+import { arrangementWhere, fullnessLabel, locationLink, locationName, missingForComplete, placePath, type HoldingRow, type Product } from '../../data/model';
 import { categoryName } from '../../domain/classification';
 import {
   activeFilterCount,
@@ -200,7 +200,7 @@ export function Find() {
       {(toteHits.length > 0 || reserveHits.length > 0) && (
         <div className="hits">
           {toteHits.map((l) => (
-            <Link key={l.id} className="chip" to={l.kind === 'tote' ? `/totes/${l.code}` : `/staging/${l.id}`}>
+            <Link key={l.id} className="chip" to={locationLink(l)}>
               {locationName(l)}
               {l.kind === 'tote' && l.placeId ? ` · ${placePath(inv.placeById, l.placeId)}` : ''}
             </Link>
@@ -248,6 +248,7 @@ export function Find() {
                   {[
                     l?.placeId ? placePath(inv.placeById, l.placeId) : l?.kind === 'tote' ? 'No place set' : '',
                     l?.kind === 'tote' ? fullnessLabel(l.fullness, s.pieces) : '',
+                    l?.kind === 'arrangement' ? `Arrangement · ${arrangementWhere(l, inv.locationById).replace(/^In /, 'in ').replace(/^On/, 'on')}` : '',
                     `${s.items.length} item${s.items.length === 1 ? '' : 's'}${l ? ` · ${s.pieces} piece${s.pieces === 1 ? '' : 's'}` : ''}`,
                   ]
                     .filter(Boolean)
@@ -256,7 +257,7 @@ export function Find() {
               </summary>
               {l && (
                 <p className="tote-link">
-                  <Link to={l.kind === 'tote' ? `/totes/${l.code}` : `/staging/${l.id}`}>Open {locationName(l)}</Link>
+                  <Link to={locationLink(l)}>Open {locationName(l)}</Link>
                 </p>
               )}
               <div className="grid-cards grid-cards--small">
