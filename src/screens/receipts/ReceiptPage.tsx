@@ -169,16 +169,22 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
             {shown.map((l) => {
               const st = lineState(l);
               const product = l.productId ? productById.get(l.productId) : undefined;
+              const others = new Set([...(l.productIds ?? []), ...(l.productId ? [l.productId] : [])]).size - 1;
               return (
                 <li key={l.id} className={`row row--noimg line line--${l.class} line--${st}`}>
                   <button type="button" className="line__main" onClick={() => setOpenLine(l.id)} disabled={!canEdit && !product}>
-                    <span className="row__title">{l.description || 'Line'}</span>
+                    {/* Once an item is chosen its own name leads; the printed text stays for reference (Dec 15 §2). */}
+                    <span className="row__title">
+                      {product ? product.name : l.description || 'Line'}
+                      {product && others > 0 ? <span className="muted"> + {others} more</span> : null}
+                    </span>
                     <span className="card__meta">
+                      {product ? <span className="line__printed">{l.description}</span> : null}
+                      {product ? ' · ' : ''}
                       {l.itemNumber ? `#${l.itemNumber} · ` : ''}
                       {l.purchaseQty} × {formatMoney(l.actualPriceCents)}
                       {l.regularPriceCents ? ` (reg. ${formatMoney(l.regularPriceCents)})` : ''} = {formatMoney(lineTotal(l))}
                       {l.class === 'inventory' && l.expectedUnits !== l.purchaseQty ? ` · ${l.expectedUnits} pieces` : ''}
-                      {product ? ` · ${product.name}` : ''}
                     </span>
                   </button>
                   <button

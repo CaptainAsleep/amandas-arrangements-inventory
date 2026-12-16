@@ -9,6 +9,16 @@ import { ALL_FIELDS, type Attrs } from '../domain/classification';
 
 export const FULLNESS = ['Empty', 'Quarter', 'Half', 'Three-quarters', 'Nearly full', 'Full'] as const;
 export type Fullness = 0 | 1 | 2 | 3 | 4 | 5;
+
+/**
+ * A tote's fullness in words. A tote holding pieces is never shown as Empty
+ * (Amanda, Dec 15): if it was never reassessed it reads "Fullness not set".
+ * Fullness is Amanda's own judgment; it is never worked out from counts.
+ */
+export function fullnessLabel(fullness: Fullness | null | undefined, pieces = 0): string {
+  if (fullness === null || fullness === undefined || (fullness === 0 && pieces > 0)) return 'Fullness not set';
+  return FULLNESS[fullness];
+}
 export const FULL: Fullness = 5;
 
 export interface Place {
@@ -27,7 +37,8 @@ export interface Location {
   description: string;
   placeId: string | null;
   packingGroupId: string | null;
-  fullness: Fullness;
+  /** null: not assessed yet (set when the first pieces go into an Empty tote). */
+  fullness: Fullness | null;
   photo?: StoredPhoto;
   photoConfirmedAt?: string | null;
   /** Fullness when the photo was taken or last confirmed. */
@@ -135,7 +146,7 @@ export const PHOTO_REMINDER_CHANGES = 5;
 export function photoReminderReason(l: Pick<Location, 'photo' | 'fullness' | 'photoFullness' | 'changesSincePhoto'>): string | null {
   if (!l.photo) return 'This tote has no photo yet.';
   const before = l.photoFullness;
-  if (before !== null && before !== undefined && Math.abs(l.fullness - before) >= 1) {
+  if (before !== null && before !== undefined && l.fullness !== null && Math.abs(l.fullness - before) >= 1) {
     return `It was ${FULLNESS[before].toLowerCase()} in the photo and is ${FULLNESS[l.fullness].toLowerCase()} now.`;
   }
   const n = l.changesSincePhoto ?? 0;

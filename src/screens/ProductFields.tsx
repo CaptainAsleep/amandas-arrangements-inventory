@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useInventory } from '../data/InventoryProvider';
 import { addVocabTerm } from '../data/ops';
 import {
   CATEGORIES,
   COLOR_FAMILIES,
   FULLNESS_LABELS,
+  colorsInName,
   fieldByKey,
   fieldsFor,
   hiddenValues,
@@ -68,10 +69,13 @@ export function ProductFields({
   draft,
   onChange,
   followSuggestion = false,
+  afterName,
 }: {
   draft: ProductDraft;
   onChange: (d: ProductDraft) => void;
   followSuggestion?: boolean;
+  /** Shown right under the name: receipt reference, "you may already have this" suggestions. */
+  afterName?: ReactNode;
 }) {
   const { db, vocab } = useInventory();
   const { canEdit } = useAuth();
@@ -110,6 +114,7 @@ export function ProductFields({
           placeholder="e.g. Golden sunflower stem, large"
         />
       </Field>
+      {afterName}
 
       <fieldset className="chips">
         <legend>Category</legend>
@@ -162,7 +167,7 @@ export function ProductFields({
         </div>
       )}
 
-      <ColorPicker value={draft.colors} onChange={(colors) => set({ colors })} />
+      <ColorPicker value={draft.colors} onChange={(colors) => set({ colors })} name={draft.name} />
       <ChipPicker
         label="Seasons"
         options={vocab.seasons}
@@ -293,18 +298,23 @@ export function FullnessPicker({ value, onChange }: { value: number | null; onCh
 }
 
 /**
- * Cataloging colors: individual shades under their family (no "All" here, §3).
- * Yellow Orange sits in both Yellows and Oranges and is one selection.
- * A new shade is added to the family Amanda picks.
+ * Cataloging colors (Amanda, Dec 15): families start collapsed; chosen colors
+ * stay visible above them; search and add are always at hand. Individual
+ * shades only, never a whole family. Yellow Orange is one choice in both
+ * Yellows and Oranges. Colors written in the item's name are offered, never
+ * applied.
  */
-export function ColorPicker({ value, onChange }: { value: string[]; onChange: (ids: string[]) => void }) {
+export function ColorPicker({ value, onChange, name = '' }: { value: string[]; onChange: (ids: string[]) => void; name?: string }) {
   const { db, vocab } = useInventory();
   const { canEdit } = useAuth();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [openFams, setOpenFams] = useState<string[]>([]);
   const needle = text.trim().toLowerCase();
   const exact = vocab.colors.some((c) => c.name.toLowerCase() === needle);
   const toggle = (id: string) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
+  const byId = new Map(vocab.colors.map((c) => [c.id, c]));
+  const fromName = colorsInName(name, vocab.colors).filter((id) => !value.includes(id));
 
   async function addTo(family: string) {
     if (!db || !needle || exact) return;
@@ -318,55 +328,93 @@ export function ColorPicker({ value, onChange }: { value: string[]; onChange: (i
     }
   }
 
+  const matches = needle ? vocab.colors.filter((c) => (c.active || value.includes(c.id)) && c.name.toLowerCase().includes(needle)) : [];
+
   return (
     <fieldset className="chips color-picker">
       <legend>Colors</legend>
-      <div className="chips__add">
-        <input
-          type="text"
-          value={text}
-          placeholder="Find or add a color"
-          aria-label="Find or add a color"
-          onChange={(e) => setText(e.target.value)}
-        />
-      </div>
-      {canEdit && needle && !exact && (
-        <div className="color-picker__add">
-          <span className="muted">Add “{text.trim()}” to:</span>
-          <div className="chips__list">
-            {COLOR_FAMILIES.map((f) => (
-              <button key={f.id} type="button" className="chip" disabled={busy} onClick={() => void addTo(f.id)}>
-                {f.name}
-              </button>
-            ))}
-          </div>
+      {value.length > 0 && (
+        <div className="chips__list color-picker__chosen" aria-label="Chosen colors">
+          {value.map((id) => (
+            <button key={id} type="button" className="chip chip--on" aria-label={`Remove ${byId.get(id)?.name ?? id}`} onClick={() => toggle(id)}>
+              {byId.get(id)?.name ?? id} ×
+            </button>
+          ))}
         </div>
       )}
-      {COLOR_FAMILIES.map((fam) => {
-        const shades = vocab.colors.filter(
-          (c) =>
-            (c.families ?? []).includes(fam.id) && (c.active || value.includes(c.id)) && (!needle || c.name.toLowerCase().includes(needle)),
-        );
-        if (!shades.length) return null;
-        return (
-          <div key={fam.id} className="color-family">
-            <span className="color-family__name">{fam.name}</span>
-            <div className="chips__list">
-              {shades.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  className={`chip ${value.includes(c.id) ? 'chip--on' : ''}`}
-                  aria-pressed={value.includes(c.id)}
-                  onClick={() => toggle(c.id)}
-                >
-                  {c.name}
-                </button>
-              ))}
-            </div>
+      {fromName.length > 0 && (
+        <div className="chips__list color-picker__hint">
+          <span className="muted">In the name:</span>
+          {fromName.map((id) => (
+            <button key={id} type="button" className="chip chip--suggested" onClick={() => toggle(id)}>
+              + {byId.get(id)?.name}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="chips__add">
+        <input type="search" value={text} placeholder="Find or add a color" aria-label="Find or add a color" onChange={(e) => setText(e.target.value)} />
+      </div>
+      {needle ? (
+        <>
+          <div className="chips__list">
+            {matches.map((c) => (
+              <button key={c.id} type="button" className={`chip ${value.includes(c.id) ? 'chip--on' : ''}`} aria-pressed={value.includes(c.id)} onClick={() => toggle(c.id)}>
+                {c.name}
+              </button>
+            ))}
+            {!matches.length && <span className="muted">No color by that name.</span>}
           </div>
-        );
-      })}
+          {canEdit && !exact && (
+            <div className="color-picker__add">
+              <span className="muted">Add “{text.trim()}” to:</span>
+              <div className="chips__list">
+                {COLOR_FAMILIES.map((f) => (
+                  <button key={f.id} type="button" className="chip" disabled={busy} onClick={() => void addTo(f.id)}>
+                    {f.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          {COLOR_FAMILIES.map((fam) => {
+            const shades = vocab.colors.filter((c) => (c.families ?? []).includes(fam.id) && (c.active || value.includes(c.id)));
+            if (!shades.length) return null;
+            const open = openFams.includes(fam.id);
+            const chosen = shades.filter((c) => value.includes(c.id)).length;
+            return (
+              <div key={fam.id} className={`color-family ${open ? 'color-family--open' : ''}`}>
+                <button
+                  type="button"
+                  className="color-family__toggle"
+                  aria-expanded={open}
+                  onClick={() => setOpenFams(open ? openFams.filter((f) => f !== fam.id) : [...openFams, fam.id])}
+                >
+                  <span>{fam.name}</span>
+                  <span className="muted">{chosen ? `${chosen} chosen` : `${shades.length}`}</span>
+                </button>
+                {open && (
+                  <div className="chips__list">
+                    {shades.map((c) => (
+                      <button key={c.id} type="button" className={`chip ${value.includes(c.id) ? 'chip--on' : ''}`} aria-pressed={value.includes(c.id)} onClick={() => toggle(c.id)}>
+                        {c.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {openFams.length > 0 && (
+            <button type="button" className="link-button color-picker__close" onClick={() => setOpenFams([])}>
+              Close colors
+            </button>
+          )}
+        </>
+      )}
     </fieldset>
   );
 }

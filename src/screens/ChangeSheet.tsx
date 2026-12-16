@@ -66,7 +66,7 @@ export function ChangeSheet({
           from: { locationId, status },
           to: { locationId: dest, status: keepStatus ? status : toStatus },
         });
-        await Promise.all([noteToteChange(db, locationId), noteToteChange(db, dest)]);
+        await Promise.all([noteToteChange(db, locationId), noteToteChange(db, dest, { added: true })]);
       } else if (action === 'status') {
         if (toStatus === status) throw new Error('Choose a different status.');
         await transfer(db, actor, { productId, qty, from: { locationId, status }, to: { locationId, status: toStatus } });

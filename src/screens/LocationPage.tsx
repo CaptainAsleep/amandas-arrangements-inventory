@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useInventory } from '../data/InventoryProvider';
-import { FULLNESS, locationName, photoReminderReason, placePath, type Location } from '../data/model';
+import { fullnessLabel, locationName, photoReminderReason, placePath, type Location } from '../data/model';
 import { closeTote, openTote } from '../data/openTotes';
 import { confirmTotePhoto, setFullness, updateLocation } from '../data/ops';
 import { useAuth } from '../lib/auth';
@@ -122,7 +122,7 @@ function LocationView({ loc }: { loc: Location }) {
             />
           </div>
           <div>
-            <Field label={`How full · ${FULLNESS[loc.fullness]}`}>
+            <Field label={`How full · ${fullnessLabel(loc.fullness, pieces)}`}>
               <FullnessControl value={loc.fullness} disabled={!canEdit} onChange={(f) => db && void setFullness(db, loc.id, f)} />
             </Field>
             {pg && <p className="muted" style={{ marginBottom: 0 }}>Packing group: {pg}</p>}

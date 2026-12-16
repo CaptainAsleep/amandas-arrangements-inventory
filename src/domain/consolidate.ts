@@ -54,15 +54,15 @@ function chooseHome(
   for (const h of holdings) byLoc.set(h.locationId, (byLoc.get(h.locationId) ?? 0) + h.qty);
   const withRoom = [...byLoc.entries()]
     .map(([id, n]) => ({ loc: locations.get(id)!, n }))
-    .filter(({ loc }) => loc.kind === 'tote' && loc.fullness < FULL)
-    .sort((a, b) => b.n - a.n || a.loc.fullness - b.loc.fullness || a.loc.code.localeCompare(b.loc.code));
+    .filter(({ loc }) => loc.kind === 'tote' && (loc.fullness ?? 0) < FULL)
+    .sort((a, b) => b.n - a.n || (a.loc.fullness ?? 2.5) - (b.loc.fullness ?? 2.5) || a.loc.code.localeCompare(b.loc.code));
   if (withRoom.length) {
     return { home: { locationId: withRoom[0]!.loc.id, reason: 'most-here' }, alsoRoom: withRoom.slice(1).map((x) => x.loc.id) };
   }
   if (pg) {
     const same = allTotes
-      .filter((t) => t.fullness < FULL && !byLoc.has(t.id) && (t.packingGroupId === pg || piecesByLocationPg.get(t.id)?.has(pg)))
-      .sort((a, b) => a.fullness - b.fullness || a.code.localeCompare(b.code));
+      .filter((t) => (t.fullness ?? 0) < FULL && !byLoc.has(t.id) && (t.packingGroupId === pg || piecesByLocationPg.get(t.id)?.has(pg)))
+      .sort((a, b) => (a.fullness ?? 2.5) - (b.fullness ?? 2.5) || a.code.localeCompare(b.code));
     if (same[0]) return { home: { locationId: same[0].id, reason: 'same-packing-group' }, alsoRoom: [] };
   }
   return { home: null, alsoRoom: [] };

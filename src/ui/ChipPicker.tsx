@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Term } from '../domain/vocab';
 
 interface Props {
@@ -13,18 +13,29 @@ interface Props {
   disabled?: boolean;
   /** Ids to mark as suggested. */
   suggested?: string | null;
+  /** Show the find box all the time (long lists). Otherwise it opens from "+ Add". */
+  searchable?: boolean;
 }
 
 /**
- * Tap-to-toggle chips. Typing filters the list; if nothing matches, the same
- * box adds the new term. Deactivated terms only show when already selected.
+ * Tap-to-toggle chips. Short lists show only their choices plus a compact
+ * "+ Add" that opens the find-or-add box in place (Amanda, Dec 15: no
+ * permanent text box under every list). Nothing entered is lost by opening or
+ * closing it. Deactivated terms only show when already selected.
  */
-export function ChipPicker({ label, options, value, onChange, single, onAdd, disabled, suggested }: Props) {
+export function ChipPicker({ label, options, value, onChange, single, onAdd, disabled, suggested, searchable }: Props) {
   const [text, setText] = useState('');
+  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const needle = text.trim().toLowerCase();
+  const input = useRef<HTMLInputElement>(null);
+  const showBox = searchable || open;
+  const needle = showBox ? text.trim().toLowerCase() : '';
   const visible = options.filter((o) => (o.active || value.includes(o.id)) && (!needle || o.name.toLowerCase().includes(needle)));
   const exact = options.some((o) => o.name.toLowerCase() === needle);
+
+  useEffect(() => {
+    if (open) input.current?.focus({ preventScroll: true });
+  }, [open]);
 
   function toggle(id: string) {
     if (disabled) return;
@@ -39,9 +50,15 @@ export function ChipPicker({ label, options, value, onChange, single, onAdd, dis
       const term = await onAdd(text.trim());
       onChange(single ? [term.id] : [...value.filter((v) => v !== term.id), term.id]);
       setText('');
+      if (!searchable) setOpen(false);
     } finally {
       setBusy(false);
     }
+  }
+
+  function close() {
+    setText('');
+    setOpen(false);
   }
 
   return (
@@ -61,10 +78,16 @@ export function ChipPicker({ label, options, value, onChange, single, onAdd, dis
           </button>
         ))}
         {!visible.length && <span className="muted">No match.</span>}
+        {!disabled && onAdd && !searchable && !open && (
+          <button type="button" className="chip chip--add" aria-label={`Add to ${label}`} onClick={() => setOpen(true)}>
+            + Add
+          </button>
+        )}
       </div>
-      {!disabled && (
+      {!disabled && showBox && (
         <div className="chips__add">
           <input
+            ref={input}
             type="text"
             value={text}
             placeholder={onAdd ? `Find or add ${label.toLowerCase()}` : `Find ${label.toLowerCase()}`}
@@ -75,11 +98,21 @@ export function ChipPicker({ label, options, value, onChange, single, onAdd, dis
                 e.preventDefault();
                 void add();
               }
+              if (e.key === 'Escape' && !searchable) {
+                e.preventDefault();
+                e.stopPropagation();
+                close();
+              }
             }}
           />
           {onAdd && needle && !exact && (
             <button type="button" className="btn btn--small" disabled={busy} onClick={() => void add()}>
               Add “{text.trim()}”
+            </button>
+          )}
+          {!searchable && (
+            <button type="button" className="btn btn--small btn--quiet" onClick={close}>
+              Done
             </button>
           )}
         </div>

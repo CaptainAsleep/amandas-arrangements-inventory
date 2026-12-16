@@ -381,3 +381,23 @@ export function toggleEmbellishment(current: string[], id: string): string[] {
 
 /** Fullness labels (§3). Unrated is null, never 0 or 1. */
 export const FULLNESS_LABELS = ['Very Sparse', 'Light', 'Moderate', 'Full', 'Exceptionally Full'] as const;
+
+/**
+ * Colors named in an item's name, for Amanda to accept or ignore (Dec 15, §8).
+ * Whole color names only, longest first, so "Golden Yellow" never suggests
+ * Gold or Yellow and "Rose Gold" never suggests Gold. Nothing is saved
+ * without her tap.
+ */
+export function colorsInName(name: string, colors: ColorTerm[]): string[] {
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  let hay = ` ${norm(name)} `;
+  const out: string[] = [];
+  for (const c of [...colors].filter((x) => x.active).sort((a, b) => b.name.length - a.name.length)) {
+    const needle = ` ${norm(c.name)} `;
+    if (needle.trim() && hay.includes(needle)) {
+      out.push(c.id);
+      hay = hay.split(needle).join(' | ');
+    }
+  }
+  return out;
+}

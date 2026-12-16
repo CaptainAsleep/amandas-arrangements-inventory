@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useInventory } from '../../data/InventoryProvider';
 import { locationName, type Product } from '../../data/model';
 import {
@@ -20,7 +20,10 @@ import { useActor } from '../../lib/auth';
 import { CaptureButton } from '../../media/CaptureButton';
 import { useUploads } from '../../media/UploadsProvider';
 import type { ProcessedImage } from '../../media/process';
-import { ProductPicker } from '../../ui/ProductPicker';
+import { ProductPicker, ProductStrip } from '../../ui/ProductPicker';
+import { StoredImage } from '../../media/StoredImage';
+import { itemNumberMatches, nameMatches } from '../../domain/matching';
+import { useAllLines, useReceipts } from './useReceipt';
 import { Sheet } from '../../ui/Sheet';
 import { Field, QtyStepper } from '../../ui/controls';
 import { LocationSelect } from '../../ui/pickers';
@@ -158,7 +161,40 @@ export function LineEditSheet({
 
 // ---------- work a line ----------
 
-type Mode = 'menu' | 'place' | 'match' | 'edit' | 'undo';
+type Mode = 'menu' | 'new' | 'existing' | 'match' | 'edit' | 'undo';
+
+/** What the receipt says about a line, kept in view while Amanda works (Dec 15 §2). */
+function Printed({ line, onUse }: { line: ReceiptLine; onUse?: () => void }) {
+  return (
+    <p className="printed">
+      <span className="printed__label">On the receipt</span>
+      <span className="printed__text">
+        {line.description || '(no description)'}
+        {line.itemNumber ? ` · #${line.itemNumber}` : ''}
+      </span>
+      <span className="printed__meta">
+        {line.purchaseQty} × {formatMoney(line.actualPriceCents)}
+        {line.regularPriceCents ? ` (reg. ${formatMoney(line.regularPriceCents)})` : ''} = {formatMoney(lineTotal(line))}
+      </span>
+      {onUse && line.description && (
+        <button type="button" className="link-button printed__use" onClick={onUse}>
+          Use as name
+        </button>
+      )}
+    </p>
+  );
+}
+
+/** Items this store's printed item number was recorded as before (never applied automatically). */
+function useLineMatches(receipt: ReceiptDoc, line: ReceiptLine) {
+  const { db, productById } = useInventory();
+  const receipts = useReceipts(db);
+  const lines = useAllLines(db);
+  return useMemo(
+    () => itemNumberMatches(line, receipt.retailer, receipts ?? [], lines, productById),
+    [line, receipt.retailer, receipts, lines, productById],
+  );
+}
 
 export function LineSheet({ receipt, line, onClose }: { receipt: ReceiptDoc; line: ReceiptLine; onClose: () => void }) {
   const { db, productById } = useInventory();
@@ -180,64 +216,68 @@ export function LineSheet({ receipt, line, onClose }: { receipt: ReceiptDoc; lin
   }
 
   if (mode === 'edit') return <LineEditSheet receiptId={receipt.id} seq={line.seq} line={line} onClose={() => setMode('menu')} />;
-  if (mode === 'place' && actor) return <PlaceSheet receipt={receipt} line={line} onClose={onClose} onBack={() => setMode('menu')} />;
+  if ((mode === 'new' || mode === 'existing') && actor)
+    return <PlaceSheet key={mode} receipt={receipt} line={line} start={mode} onClose={onClose} onBack={() => setMode('menu')} />;
   if (mode === 'undo' && actor)
     return <UndoSheet receipt={receipt} line={line} productName={product?.name} onClose={onClose} onBack={() => setMode('menu')} />;
   if (mode === 'match' && actor)
-    return (
-      <MatchSheet receipt={receipt} line={line} onClose={onClose} onBack={() => setMode('menu')} onPlaceRest={() => setMode('place')} />
-    );
+    return <MatchSheet receipt={receipt} line={line} onClose={onClose} onBack={() => setMode('menu')} onPlaceRest={() => setMode('new')} />;
 
+  const pieces = `${left} piece${left === 1 ? '' : 's'}`;
   return (
-    <Sheet title={line.description || 'Line'} open onClose={onClose}>
-      <p className="muted" style={{ margin: 0 }}>
-        {line.purchaseQty} × {formatMoney(line.actualPriceCents)} = {formatMoney(lineTotal(line))}
-        {line.class === 'inventory' &&
-          ` · ${line.expectedUnits} usable piece${line.expectedUnits === 1 ? '' : 's'}${cost !== null ? ` at ${formatMoney(cost)} each` : ''}`}
-      </p>
-      {product && (
-        <p style={{ margin: 0 }}>
-          Recorded as <strong>{product.name}</strong>: {line.recordedUnits} of {line.expectedUnits} placed.
+    <Sheet title={product?.name ?? (line.description || 'Line')} open onClose={onClose}>
+      <Printed line={line} />
+      {line.class === 'inventory' && (
+        <p className="muted" style={{ margin: 0 }}>
+          {line.expectedUnits} usable piece{line.expectedUnits === 1 ? '' : 's'}
+          {cost !== null ? ` at ${formatMoney(cost)} each` : ''}
+          {line.recordedUnits > 0 ? ` · ${line.recordedUnits} recorded, ${left} to go` : ''}
         </p>
       )}
+      {actor && line.class === 'inventory' && left > 0 && (
+        <div className="choices" role="group" aria-label="What is this?">
+          <button className="choice" onClick={() => setMode('new')}>
+            <strong>Add new item</strong>
+            <span>First time buying it. Create the item and put {pieces} away.</span>
+          </button>
+          <button className="choice" onClick={() => setMode('existing')}>
+            <strong>Add to existing item</strong>
+            <span>More of something already in inventory. Adds {pieces} to it.</span>
+          </button>
+          <button className="choice" onClick={() => setMode('match')}>
+            <strong>Link to pieces already counted</strong>
+            <span>You counted these exact pieces before this receipt. Adds the purchase details, not more pieces.</span>
+          </button>
+        </div>
+      )}
       {actor && (
-        <div className="action-list">
-          {line.class === 'inventory' && left > 0 && (
-            <>
-              <button className="btn" onClick={() => setMode('place')}>
-                Place {left} piece{left === 1 ? '' : 's'}
-              </button>
-              <button className="btn btn--quiet" onClick={() => setMode('match')}>
-                Already cataloged from a tote
-              </button>
-            </>
-          )}
+        <div className="more-actions" role="group" aria-label="Other actions">
           {line.class === 'inventory' && line.recordedUnits === 0 && (
             <>
-              <button className="btn btn--quiet" onClick={() => void classify('supplies')}>
-                Supplies: business record, not decor
+              <button className="text-btn" onClick={() => void classify('supplies')}>
+                Supplies
               </button>
-              <button className="btn btn--quiet" onClick={() => void classify('personal')}>
-                Personal: cross off
+              <button className="text-btn" onClick={() => void classify('personal')}>
+                Personal
               </button>
             </>
           )}
           {line.class !== 'inventory' && (
-            <button className="btn btn--quiet" onClick={() => void classify('inventory')}>
+            <button className="text-btn" onClick={() => void classify('inventory')}>
               Back to Inventory
             </button>
           )}
           {line.recordedUnits > 0 && (
-            <button className="btn btn--quiet" onClick={() => setMode('undo')}>
+            <button className="text-btn" onClick={() => setMode('undo')}>
               Undo placed pieces
             </button>
           )}
-          <button className="btn btn--quiet" onClick={() => setMode('edit')}>
+          <button className="text-btn" onClick={() => setMode('edit')}>
             Edit line
           </button>
           {line.recordedUnits === 0 && (
             <button
-              className="btn btn--danger"
+              className="text-btn text-btn--danger"
               onClick={() =>
                 db &&
                 void deleteLine(db, receipt.id, line)
@@ -250,60 +290,97 @@ export function LineSheet({ receipt, line, onClose }: { receipt: ReceiptDoc; lin
           )}
         </div>
       )}
+      {line.class === 'inventory' && line.recordedUnits === 0 && actor && (
+        <p className="muted more-actions__hint">Supplies: a business record, not decor. Personal: crossed off.</p>
+      )}
       {error && <p className="form-error">{error}</p>}
     </Sheet>
   );
 }
 
-// ---------- place pieces from a line ----------
+// ---------- add pieces from a line: a new item, or more of an existing one ----------
 
 function PlaceSheet({
   receipt,
   line,
+  start,
   onClose,
   onBack,
 }: {
   receipt: ReceiptDoc;
   line: ReceiptLine;
+  start: 'new' | 'existing';
   onClose: () => void;
   onBack: () => void;
 }) {
-  const { db, productById, locationById } = useInventory();
+  const { db, products, productById, locationById } = useInventory();
   const actor = useActor();
   const { queue } = useUploads();
   const left = remainingUnits(line);
-  const [product, setProduct] = useState<Product | null>(line.productId ? (productById.get(line.productId) ?? null) : null);
-  const [creating, setCreating] = useState(false);
-  /** New items go in two steps: 1) the item itself, 2) where it goes. */
+  const matches = useLineMatches(receipt, line);
+  /** Which path Amanda is on; a name suggestion can switch "new" to "existing" without losing what she typed. */
+  const [path, setPath] = useState<'new' | 'existing'>(start);
+  const [product, setProduct] = useState<Product | null>(null);
   const [step, setStep] = useState<'item' | 'where'>('item');
-  const [draft, setDraft] = useState<ProductDraft>({ ...EMPTY_DRAFT, name: titleCase(line.description) });
+  const [draft, setDraft] = useState<ProductDraft>(EMPTY_DRAFT);
   const [photo, setPhoto] = useState<ProcessedImage | null>(null);
   const [rows, setRows] = useState<Placement[]>([{ locationId: '', qty: left, status: 'available' }]);
+  const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<string[] | null>(null);
+  const [done, setDone] = useState<{ total: number; locations: string[]; name: string } | null>(null);
+
+  // Each step opens at its top.
+  useEffect(() => {
+    document.querySelector('.sheet__body')?.scrollTo({ top: 0 });
+  }, [step, path, product, done]);
 
   const total = rows.reduce((n, r) => n + (r.qty || 0), 0);
   const setRow = (i: number, patch: Partial<Placement>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const filled = rows.filter((r) => r.qty > 0);
+  // Checked live, shown only once Amanda has tried to place (Dec 15 §6); fixing it clears it.
+  const problem =
+    total < 1
+      ? 'Place at least one piece.'
+      : filled.some((r) => !r.locationId)
+        ? filled.length === 1
+          ? 'Choose a storage location.'
+          : 'Choose a storage location for each group.'
+        : total > left
+          ? `Only ${left} left on this line.`
+          : null;
+
+  const name = path === 'existing' ? (product?.name ?? '') : draft.name.trim();
+  const usedBefore = [...new Set([...(line.productIds ?? []), ...(line.productId ? [line.productId] : [])])]
+    .map((id) => productById.get(id))
+    .filter((p): p is Product => Boolean(p));
+  const suggestions = [...usedBefore, ...matches.products.filter((p) => !usedBefore.some((u) => u.id === p.id))];
+  const typedMatches = path === 'new' ? nameMatches(draft.name, products).filter((p) => !suggestions.some((s) => s.id === p.id)) : [];
+
+  function useExisting(p: Product) {
+    setPath('existing');
+    setProduct(p);
+    setStep('where');
+  }
 
   async function place() {
     if (!db || !actor) return;
+    setTried(true);
     setError(null);
-    if (rows.some((r) => r.qty > 0 && !r.locationId)) return setError('Choose where each group goes.');
-    if (total < 1) return setError('Place at least one piece.');
-    if (total > left) return setError(`Only ${left} left on this line.`);
+    if (problem) return;
     setBusy(true);
     try {
       let productId = product?.id;
-      if (!productId) {
+      if (path === 'new') {
         if (!draft.name.trim()) throw new Error('Name the item.');
         productId = await createProduct(db, { ...draft, tracking: draft.categoryId === 'finished-arrangements' ? 'unique' : 'counted' }, newOpId());
         if (photo && queue) await queue.enqueue({ kind: 'product', docId: productId }, photo, 'replace');
       }
+      if (!productId) throw new Error('Choose the item.');
       await placeFromLine(db, actor, receipt, line, productId, rows);
-      const used = [...new Set(rows.filter((r) => r.qty > 0).map((r) => r.locationId))];
-      await Promise.all(used.map((id) => noteToteChange(db, id)));
-      setDone(used);
+      const used = [...new Set(filled.map((r) => r.locationId))];
+      await Promise.all(used.map((id) => noteToteChange(db, id, { added: true })));
+      setDone({ total, locations: used, name });
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -312,10 +389,11 @@ function PlaceSheet({
   }
 
   if (done) {
-    const totes = done.map((id) => locationById.get(id)).filter((l) => l?.kind === 'tote');
+    const where = done.locations.map((id) => locationById.get(id)).filter((l): l is NonNullable<typeof l> => Boolean(l));
+    const totes = where.filter((l) => l.kind === 'tote');
     return (
       <Sheet
-        title="Placed"
+        title={done.name}
         open
         onClose={onClose}
         footer={
@@ -324,37 +402,46 @@ function PlaceSheet({
           </button>
         }
       >
-        <p className="notice notice--sage" style={{ margin: 0 }}>
-          {total} piece{total === 1 ? '' : 's'} recorded. The checklist keeps your place.
+        <p className="notice notice--sage" style={{ margin: 0 }} role="status">
+          ✓ {done.total} piece{done.total === 1 ? '' : 's'} placed in {where.map((l) => locationName(l)).join(' and ')}.
         </p>
-        {totes.map(
-          (t) =>
-            t && (
-              <div key={t.id} className="check-card" style={{ marginTop: 0 }}>
-                <p style={{ marginTop: 0 }}>Putting {locationName(t)} away? Update its photo now; you’ll come right back here.</p>
-                <CaptureButton
-                  label={`Photo of ${locationName(t)}`}
-                  onCaptured={async (img) => {
-                    if (!db || !queue) return;
-                    await updateLocation(db, t.id, { photoFullness: t.fullness });
-                    await queue.enqueue({ kind: 'location', docId: t.id }, img, 'replace');
-                  }}
-                />
-              </div>
-            ),
-        )}
+        {/* Optional, never in the way: update a tote's photo when it's packed (Dec 15 §7). */}
+        {totes.map((t) => (
+          <details key={t.id} className="photo-later">
+            <summary>Update {locationName(t)} photo</summary>
+            <CaptureButton
+              label={`Photo of ${locationName(t)}`}
+              onCaptured={async (img) => {
+                if (!db || !queue) return;
+                await updateLocation(db, t.id, { photoFullness: t.fullness });
+                await queue.enqueue({ kind: 'location', docId: t.id }, img, 'replace');
+              }}
+            />
+          </details>
+        ))}
       </Sheet>
     );
   }
 
-  const naming = creating && !product && step === 'item';
-  const placing = Boolean(product) || (creating && step === 'where');
+  const picking = path === 'existing' && !product;
+  const naming = path === 'new' && step === 'item';
+  const placing = !picking && !naming;
+  const title = picking ? 'Add to existing item' : naming ? (draft.name.trim() ? draft.name.trim() : 'Add new item') : name || 'Where it goes';
+
+  const back = () => {
+    if (placing && path === 'existing' && start === 'new') {
+      // Came from the new-item form via a suggestion: go back to it, as typed.
+      setPath('new');
+      setProduct(null);
+      setStep('item');
+    } else if (placing && path === 'existing') setProduct(null);
+    else if (placing) setStep('item');
+    else onBack();
+  };
+
   const footer = (
     <>
-      <button
-        className="btn btn--quiet"
-        onClick={creating && step === 'where' ? () => setStep('item') : creating ? () => setCreating(false) : onBack}
-      >
+      <button className="btn btn--quiet" onClick={back}>
         Back
       </button>
       {naming ? (
@@ -365,19 +452,21 @@ function PlaceSheet({
         <button className="btn" disabled={busy} onClick={() => void place()}>
           {busy ? 'Saving…' : `Place ${total}`}
         </button>
-      ) : (
-        <button className="btn" onClick={() => setCreating(true)}>
-          New item
-        </button>
-      )}
+      ) : null}
     </>
   );
 
   return (
-    <Sheet title={`Place: ${line.description}`} open onClose={onClose} footer={footer}>
-      {!product && !creating && (
+    <Sheet title={title} open onClose={onClose} footer={footer}>
+      {picking && (
         <>
-          <ProductPicker initial={line.description} onPick={setProduct} label="Is this an item you’ve cataloged before?" />
+          <Printed line={line} />
+          <ProductPicker
+            onPick={setProduct}
+            label="Which item is it?"
+            suggested={suggestions}
+            suggestedLabel={usedBefore.length ? 'Used for this line' : `Recorded before at ${receipt.retailer} as #${line.itemNumber}`}
+          />
         </>
       )}
       {naming && (
@@ -385,12 +474,33 @@ function PlaceSheet({
           <p className="step-label">Step 1 of 2 · The item</p>
           {photo?.preview && <PreviewImg blob={photo.preview} />}
           <CaptureButton label={photo ? 'Retake photo' : 'Take photo'} onCaptured={(img) => setPhoto(img)} />
-          <ProductFields draft={draft} onChange={setDraft} followSuggestion />
+          <ProductFields
+            draft={draft}
+            onChange={setDraft}
+            followSuggestion
+            afterName={
+              <>
+                <Printed line={line} onUse={() => setDraft({ ...draft, name: titleCase(line.description) })} />
+                {matches.generic && line.itemNumber && (
+                  <p className="muted suggest__quiet">
+                    #{line.itemNumber} is a department number at {receipt.retailer}, used for many different items.
+                  </p>
+                )}
+                <ProductStrip
+                  label={usedBefore.length ? 'Already used for this line. Add to it instead?' : `Bought before at ${receipt.retailer} as #${line.itemNumber}. Same item?`}
+                  products={suggestions}
+                  onPick={useExisting}
+                  action="Add to"
+                />
+                <ProductStrip label="Already have one of these?" products={typedMatches} onPick={useExisting} action="Add to" />
+              </>
+            }
+          />
         </>
       )}
       {placing && (
         <>
-          {creating && !product && (
+          {path === 'new' ? (
             <>
               <p className="step-label">Step 2 of 2 · Where it goes</p>
               <p style={{ margin: 0 }}>
@@ -398,30 +508,35 @@ function PlaceSheet({
                 {photo ? ' · photo ready' : ' · no photo yet'}
               </p>
             </>
-          )}
-          {product && (
-            <p style={{ margin: 0 }}>
-              As <strong>{product.name}</strong>{' '}
-              {/* One receipt line can supply several items (v1.1 §5): a mixed pack split by color, size or finish. */}
-              <button className="link-button" onClick={() => setProduct(null)}>
-                {line.productId && line.recordedUnits > 0 ? 'a different item' : 'change'}
-              </button>
-            </p>
+          ) : (
+            product && (
+              <div className="chosen-item">
+                <StoredImage path={product.photo?.thumb} alt="" />
+                <span>
+                  Adding to <strong>{product.name}</strong>
+                  <span className="muted"> · {product.ownedQty} owned</span>
+                </span>
+                {/* One receipt line can supply several items (v1.1 §5): a mixed pack split by color, size or finish. */}
+                <button type="button" className="link-button" onClick={() => setProduct(null)}>
+                  {line.recordedUnits > 0 ? 'a different item' : 'change'}
+                </button>
+              </div>
+            )
           )}
           <p className="muted" style={{ margin: 0 }}>
-            {left} to place. Split between totes and staging as you put them away.
+            {left} to place.{left > 1 ? ' Split between totes and staging as you put them away.' : ''}
           </p>
           {rows.map((r, i) => (
             <div key={i} className="placement">
               <Field label={i === 0 ? 'Where' : 'And'}>
-                <LocationSelect value={r.locationId} onChange={(id) => setRow(i, { locationId: id })} />
+                <LocationSelect value={r.locationId} onChange={(id) => setRow(i, { locationId: id })} allowCreate />
               </Field>
               <div className="placement__row">
                 <QtyStepper value={r.qty} min={0} max={left} onChange={(n) => setRow(i, { qty: n })} />
                 <select value={r.status} onChange={(e) => setRow(i, { status: e.target.value as Status })} aria-label="Status">
-                  {STATUSES.map((s) => (
-                    <option key={s} value={s}>
-                      {STATUS_LABELS[s]}
+                  {STATUSES.map((st) => (
+                    <option key={st} value={st}>
+                      {STATUS_LABELS[st]}
                     </option>
                   ))}
                 </select>
@@ -433,15 +548,23 @@ function PlaceSheet({
               + Put some somewhere else
             </button>
           )}
-          {total > left && <p className="form-error">That’s {total - left} more than the line has.</p>}
+          {tried && problem && (
+            <p className="form-error" role="alert">
+              {problem}
+            </p>
+          )}
         </>
       )}
-      {error && <p className="form-error">{error}</p>}
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
     </Sheet>
   );
 }
 
-// ---------- match a line to pieces already cataloged ----------
+// ---------- link a line to pieces counted before the receipt ----------
 
 function MatchSheet({
   receipt,
@@ -456,14 +579,19 @@ function MatchSheet({
   onBack: () => void;
   onPlaceRest: () => void;
 }) {
-  const { db, productById } = useInventory();
+  const { db } = useInventory();
   const actor = useActor();
   const left = remainingUnits(line);
-  const [product, setProduct] = useState<Product | null>(line.productId ? (productById.get(line.productId) ?? null) : null);
+  const matches = useLineMatches(receipt, line);
+  const [product, setProduct] = useState<Product | null>(null);
   const [units, setUnits] = useState(left);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ matched: number; excess: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    document.querySelector('.sheet__body')?.scrollTo({ top: 0 });
+  }, [product, result]);
 
   async function match() {
     if (!db || !actor || !product) return;
@@ -481,14 +609,14 @@ function MatchSheet({
   if (result) {
     return (
       <Sheet
-        title="Matched"
+        title={product?.name ?? 'Linked'}
         open
         onClose={onClose}
         footer={
           <>
             {result.excess > 0 && result.matched > 0 && (
               <button className="btn btn--quiet" onClick={onPlaceRest}>
-                Place the other {result.excess} now
+                Add the other {result.excess} as a new item
               </button>
             )}
             <button className="btn" onClick={onClose}>
@@ -498,18 +626,17 @@ function MatchSheet({
         }
       >
         {result.matched > 0 ? (
-          <p className="notice notice--sage" style={{ margin: 0 }}>
-            {result.matched} piece{result.matched === 1 ? '' : 's'} of {product?.name} now carry this receipt. Nothing was counted twice.
+          <p className="notice notice--sage" style={{ margin: 0 }} role="status">
+            ✓ {result.matched} piece{result.matched === 1 ? '' : 's'} of {product?.name} now carry this receipt. Nothing was counted twice.
           </p>
         ) : (
           <p className="notice" style={{ margin: 0 }}>
-            No pieces of {product?.name} were waiting for a receipt. Gifts, yard-sale finds and old stock are never matched.
+            No pieces of {product?.name} were waiting for a receipt. Gifts, yard-sale finds and old stock are never linked.
           </p>
         )}
         {result.excess > 0 && (
           <p style={{ margin: 0 }}>
-            {result.excess} more on the receipt. If they’re in hand, place them now; otherwise they stay on the checklist until they turn
-            up.
+            {result.excess} more on the receipt. If they’re in hand, add them now; otherwise they stay on the checklist until they turn up.
           </p>
         )}
       </Sheet>
@@ -518,33 +645,38 @@ function MatchSheet({
 
   return (
     <Sheet
-      title="Already cataloged"
+      title={product ? product.name : 'Link to pieces already counted'}
       open
       onClose={onClose}
       footer={
         <>
-          <button className="btn btn--quiet" onClick={product && !line.productId ? () => setProduct(null) : onBack}>
+          <button className="btn btn--quiet" onClick={product ? () => setProduct(null) : onBack}>
             Back
           </button>
           {product && (
             <button className="btn" disabled={busy} onClick={() => void match()}>
-              {busy ? 'Matching…' : `Match ${units}`}
+              {busy ? 'Linking…' : `Link ${units}`}
             </button>
           )}
         </>
       }
     >
+      <Printed line={line} />
       <p className="muted" style={{ margin: 0 }}>
-        For pieces you recorded from a tote before this receipt turned up. They gain this receipt’s date, store and price; no stock is
-        added.
+        For pieces you counted in a tote or staging area before this receipt turned up. They gain this receipt’s store, date and price; no
+        pieces are added.
       </p>
       {!product ? (
-        <ProductPicker initial={line.description} onPick={setProduct} />
+        <ProductPicker onPick={setProduct} label="Which item are they?" suggested={matches.products} suggestedLabel={`Recorded before at ${receipt.retailer} as #${line.itemNumber}`} />
       ) : (
         <>
-          <p style={{ margin: 0 }}>
-            <strong>{product.name}</strong> · {product.ownedQty} owned
-          </p>
+          <div className="chosen-item">
+            <StoredImage path={product.photo?.thumb} alt="" />
+            <span>
+              <strong>{product.name}</strong>
+              <span className="muted"> · {product.ownedQty} owned</span>
+            </span>
+          </div>
           <Field label="Pieces from this line">
             <QtyStepper value={units} max={left} onChange={setUnits} />
           </Field>

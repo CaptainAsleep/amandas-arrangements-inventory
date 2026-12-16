@@ -29,6 +29,8 @@ export interface ReceiptLine {
   /** Pieces already placed or matched to stock. */
   recordedUnits: number;
   productId: string | null;
+  /** Every item this line supplied (a mixed pack can supply several). */
+  productIds?: string[];
 }
 
 export interface ReceiptHeader {

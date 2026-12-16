@@ -2110,3 +2110,277 @@ input[type='date']::-webkit-calendar-picker-indicator {
 .term-scope {
   font-size: 0.8rem;
 }
+
+/* Dec 15 feedback: condensed entry */
+.chip--add {
+  border-style: dashed;
+  color: var(--ink-soft, #6b6259);
+}
+.color-family {
+  border-top: 1px solid var(--line, #e4ddd2);
+  margin-top: 0;
+  gap: 0;
+}
+.color-family:last-of-type {
+  border-bottom: 1px solid var(--line, #e4ddd2);
+}
+.color-family__toggle {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  min-height: 40px;
+  padding: 0.3rem 0.1rem;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+.color-family__toggle::after {
+  content: '›';
+  margin-left: 0.5rem;
+  transition: transform 0.15s;
+  color: var(--ink-soft, #6b6259);
+}
+.color-family--open .color-family__toggle::after {
+  transform: rotate(90deg);
+}
+.color-family--open .chips__list {
+  padding: 0.1rem 0 0.6rem;
+}
+.color-picker__chosen,
+.color-picker__hint {
+  margin-bottom: 0.5rem;
+  align-items: center;
+}
+.color-picker__close {
+  margin-top: 0.5rem;
+}
+
+/* ---------- Receipt line: three choices (Dec 15 §1–3) ---------- */
+.choices {
+  display: grid;
+  gap: 0.6rem;
+}
+.choice {
+  display: grid;
+  gap: 0.2rem;
+  text-align: left;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--line, #e4ddd2);
+  border-radius: 12px;
+  background: var(--paper, #fcf9f1);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  min-height: 64px;
+}
+.choice strong {
+  font-family: var(--font-title);
+  font-size: 1.08rem;
+  font-weight: 500;
+}
+.choice span {
+  font-size: 0.88rem;
+  color: var(--ink-soft, #6b6259);
+}
+.choice:hover,
+.choice:focus-visible {
+  border-color: var(--sage);
+  background: #f4f2e8;
+}
+.choice:focus-visible {
+  outline: 2px solid var(--sage);
+  outline-offset: 2px;
+}
+.more-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.1rem;
+  padding-top: 0.75rem;
+  margin-top: 0.25rem;
+  border-top: 1px solid var(--line, #e4ddd2);
+}
+.more-actions .text-btn {
+  font-size: 0.92rem;
+  min-height: 40px;
+}
+.text-btn--danger {
+  color: var(--danger, #9b2c2c);
+}
+.more-actions__hint {
+  margin: -0.25rem 0 0;
+  font-size: 0.8rem;
+}
+/* The printed receipt text, kept for reference */
+.printed {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 0.75rem;
+  margin: 0;
+  padding: 0.55rem 0.75rem;
+  border-radius: 8px;
+  background: var(--cream-deep, #f3ede1);
+  font-size: 0.9rem;
+}
+.printed__label {
+  grid-column: 1 / -1;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-soft, #6b6259);
+}
+.printed__text {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.printed__meta {
+  grid-column: 1;
+  color: var(--ink-soft, #6b6259);
+  font-size: 0.82rem;
+}
+.printed__use {
+  grid-column: 2;
+  grid-row: 2 / span 2;
+  align-self: center;
+  white-space: nowrap;
+}
+/* Inline "you may already have this" */
+.suggest {
+  display: grid;
+  gap: 0.35rem;
+}
+.suggest__label {
+  font-size: 0.85rem;
+  color: var(--ink-soft, #6b6259);
+}
+.suggest__row {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  padding-bottom: 0.2rem;
+}
+.suggest__item {
+  flex: none;
+  width: 104px;
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.35rem;
+  border: 1px solid var(--line, #e4ddd2);
+  border-radius: 10px;
+  background: #fff;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.suggest__item img,
+.suggest__item .img-placeholder {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 6px;
+}
+.suggest__name {
+  font-size: 0.8rem;
+  line-height: 1.2;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.suggest__meta {
+  font-size: 0.72rem;
+  color: var(--ink-soft, #6b6259);
+}
+.suggest__quiet {
+  margin: 0;
+  font-size: 0.82rem;
+}
+.chosen-item {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  align-items: center;
+}
+.chosen-item img,
+.chosen-item .img-placeholder {
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: 6px;
+}
+.photo-later {
+  border: 1px solid var(--line, #e4ddd2);
+  border-radius: 10px;
+  padding: 0.5rem 0.75rem;
+}
+.photo-later summary {
+  cursor: pointer;
+  font-size: 0.92rem;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+}
+.photo-later[open] summary {
+  margin-bottom: 0.5rem;
+}
+.inline-create {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  flex-wrap: wrap;
+}
+.inline-create input {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.inline-create__note {
+  margin: 0.35rem 0 0;
+  font-size: 0.82rem;
+}
+
+/* Find: more room for photos (Dec 15 §7) */
+.page--find .page-header {
+  margin-bottom: 0.5rem;
+}
+.page--find .page-header__row h1 {
+  font-size: 1.75rem;
+  margin: 0;
+}
+.page--find .active-filters {
+  margin-top: 0.5rem;
+}
+.page--find .find-meta {
+  margin: 0.5rem 0 0.25rem;
+}
+.page--find .pack {
+  margin-top: 0.75rem;
+  padding-top: 0.25rem;
+}
+.page--find .pack__name {
+  font-size: 1.25rem;
+}
+.page--find .pack > summary {
+  padding: 0.15rem 0 0.35rem;
+}
+.page--find .section-single {
+  margin: 0.4rem 0 0.5rem;
+}
+.page--find .grid-cards {
+  gap: 0.6rem;
+}
+@media (max-width: 600px) {
+  .page--find .page-header__row h1 {
+    font-size: 1.55rem;
+  }
+  .page--find .find-meta {
+    flex-wrap: wrap;
+    gap: 0.35rem 1rem;
+  }
+}
+.page--find .grid-cards {
+  align-items: start;
+}

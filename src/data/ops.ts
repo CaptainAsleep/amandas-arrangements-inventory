@@ -8,6 +8,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   increment,
   query,
@@ -157,9 +158,19 @@ export async function setFullness(db: Firestore, id: string, fullness: Fullness)
   await updateLocation(db, id, { fullness });
 }
 
-/** Counts adds and removals toward the photo reminder (R11a). */
-export async function noteToteChange(db: Firestore, locationId: string): Promise<void> {
-  await updateDoc(doc(db, 'locations', locationId), { changesSincePhoto: increment(1) }).catch(() => undefined);
+/**
+ * Counts adds and removals toward the photo reminder (R11a). When pieces go
+ * into a tote marked Empty, its fullness becomes "not assessed" rather than
+ * staying Empty (Amanda, Dec 15). A fullness she set herself is left alone.
+ */
+export async function noteToteChange(db: Firestore, locationId: string, opts: { added?: boolean } = {}): Promise<void> {
+  const ref = doc(db, 'locations', locationId);
+  const patch: Record<string, unknown> = { changesSincePhoto: increment(1) };
+  if (opts.added) {
+    const snap = await getDoc(ref).catch(() => null);
+    if (snap?.exists() && snap.get('kind') === 'tote' && snap.get('fullness') === 0) patch.fullness = null;
+  }
+  await updateDoc(ref, patch).catch(() => undefined);
 }
 
 /** "Photo still represents contents" (R11a). */

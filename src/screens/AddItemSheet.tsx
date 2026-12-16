@@ -107,7 +107,7 @@ export function AddItemSheet({ locationId, onClose }: { locationId: string; onCl
         acquiredOn: acquiredOn || null,
       };
       await addStock(db, actor, { productId, locationId, qty: unique ? 1 : qty, status, acquisition });
-      await noteToteChange(db, locationId);
+      await noteToteChange(db, locationId, { added: true });
       setSaved(`${unique ? 1 : qty} × ${existing?.name ?? draft.name.trim()} recorded.`);
       reset();
     } catch (e) {

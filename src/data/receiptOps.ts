@@ -6,6 +6,7 @@
  */
 import {
   addDoc,
+  arrayUnion,
   collection,
   deleteDoc,
   doc,
@@ -132,7 +133,7 @@ export async function placeFromLine(
         receiptId: receipt.id,
         lineId: line.id,
       },
-      extra: (batch) => batch.update(lineRef, { recordedUnits: increment(p.qty), productId, updatedAt: serverTimestamp() }),
+      extra: (batch) => batch.update(lineRef, { recordedUnits: increment(p.qty), productId, productIds: arrayUnion(productId), updatedAt: serverTimestamp() }),
     });
     placed += p.qty;
   }
@@ -162,7 +163,8 @@ export async function matchLineToStock(
     retailer: receipt.retailer,
     acquiredOn: receipt.date,
     cost: cents === null ? { state: 'unknown' } : { state: 'documented', unitCents: cents },
-    extra: (batch, _op, matched) => batch.update(lineRef, { recordedUnits: increment(matched), productId, updatedAt: serverTimestamp() }),
+    extra: (batch, _op, matched) =>
+      batch.update(lineRef, { recordedUnits: increment(matched), productId, productIds: arrayUnion(productId), updatedAt: serverTimestamp() }),
   });
   return { matched: res.matched, excess: res.excess };
 }
@@ -210,7 +212,7 @@ export async function undoLine(db: Firestore, actor: Actor, receiptId: string, l
         remaining -= units;
         batch.update(lineRef, {
           recordedUnits: increment(-units),
-          ...(remaining <= 0 ? { productId: null } : {}),
+          ...(remaining <= 0 ? { productId: null, productIds: [] } : {}),
           updatedAt: serverTimestamp(),
         });
       },

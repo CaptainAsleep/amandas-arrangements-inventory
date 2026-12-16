@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useInventory } from '../data/InventoryProvider';
-import { FULLNESS, locationName, termName, type HoldingRow } from '../data/model';
+import { fullnessLabel, locationName, termName, type HoldingRow } from '../data/model';
 import { findOpportunities, type Opportunity } from '../domain/consolidate';
 import { categoryName } from '../domain/classification';
 import { STATUS_LABELS } from '../domain/types';
@@ -112,7 +112,7 @@ function OpportunityCard({ o, dismissed, onToggle }: { o: Opportunity; dismissed
       <p className={`opp__home ${home ? '' : 'opp__home--none'}`}>
         {home ? (
           <>
-            Bring together in <strong>{locationName(home)}</strong> · {FULLNESS[home.fullness]}
+            Bring together in <strong>{locationName(home)}</strong> · {fullnessLabel(home.fullness)}
             {o.home!.reason === 'most-here' ? ', already holds the most' : `, has room in ${termName(vocab, 'packingGroups', o.packingGroupId)}`}
           </>
         ) : (
@@ -124,7 +124,7 @@ function OpportunityCard({ o, dismissed, onToggle }: { o: Opportunity; dismissed
           const loc = locationById.get(h.locationId);
           const p = productById.get(h.productId);
           const isHome = h.locationId === o.home?.locationId;
-          const full = loc?.kind === 'tote' && loc.fullness >= 5;
+          const full = loc?.kind === 'tote' && (loc.fullness ?? 0) >= 5;
           return (
             <li key={h.id} className={`row ${isHome ? 'opp__row--home' : ''}`}>
               <StoredImage path={p?.photo?.thumb} alt="" />
@@ -139,7 +139,7 @@ function OpportunityCard({ o, dismissed, onToggle }: { o: Opportunity; dismissed
                 <div className="card__meta">
                   {o.kind === 'group' && p ? `${p.name} · ` : ''}
                   {loc?.kind === 'tote' && loc.label ? `${loc.label} · ` : ''}
-                  {loc?.kind === 'tote' ? (full && !isHome ? 'Full, source only' : FULLNESS[loc.fullness]) : 'Staging'}
+                  {loc?.kind === 'tote' ? (full && !isHome ? 'Full, source only' : fullnessLabel(loc.fullness)) : 'Staging'}
                   {isHome && <span className="tag tag--home">Home</span>}
                   {h.status !== 'available' && <span className="tag tag--status">{STATUS_LABELS[h.status]}</span>}
                 </div>

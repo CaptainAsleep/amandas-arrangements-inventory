@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useInventory } from '../../data/InventoryProvider';
-import { FULLNESS, locationName, missingForComplete, placePath, type HoldingRow, type Product } from '../../data/model';
+import { fullnessLabel, locationName, missingForComplete, placePath, type HoldingRow, type Product } from '../../data/model';
 import { categoryName } from '../../domain/classification';
 import {
   activeFilterCount,
@@ -141,7 +141,7 @@ export function Find() {
   const highlight = new Set(filters.locations);
 
   return (
-    <section>
+    <section className="page--find">
       <PageHeader title="Find" />
       <div className="find-bar">
         <input
@@ -234,7 +234,7 @@ export function Find() {
                 <span className="pack__meta">
                   {[
                     l?.placeId ? placePath(inv.placeById, l.placeId) : l?.kind === 'tote' ? 'No place set' : '',
-                    l?.kind === 'tote' && l.fullness ? FULLNESS[l.fullness] : '',
+                    l?.kind === 'tote' ? fullnessLabel(l.fullness, s.pieces) : '',
                     `${s.items.length} item${s.items.length === 1 ? '' : 's'}${l ? ` · ${s.pieces} piece${s.pieces === 1 ? '' : 's'}` : ''}`,
                   ]
                     .filter(Boolean)

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { findOpportunities } from '../domain/consolidate';
 import { Link, useNavigate } from 'react-router-dom';
 import { useInventory } from '../data/InventoryProvider';
-import { FULLNESS, placePath } from '../data/model';
+import { fullnessLabel, placePath } from '../data/model';
 import { createTote } from '../data/ops';
 import { useAuth } from '../lib/auth';
 import { StoredImage } from '../media/StoredImage';
@@ -64,13 +64,13 @@ export function Totes() {
             return (
               <Link key={t.id} className="tote-card" to={`/totes/${t.code}`}>
                 <StoredImage path={t.photo?.thumb} alt="" />
-                <div className="tote-card__fill" title={FULLNESS[t.fullness]}>
-                  <span style={{ width: `${(t.fullness / 5) * 100}%` }} />
+                <div className="tote-card__fill" title={fullnessLabel(t.fullness, pieces)}>
+                  <span style={{ width: `${((t.fullness ?? 0) / 5) * 100}%` }} />
                 </div>
                 <span className="tote-card__code">{t.code}</span>
                 {t.label && <span className="tote-card__label">{t.label}</span>}
                 <span className="tote-card__meta">
-                  {plural(pieces, 'piece')} · {FULLNESS[t.fullness]}
+                  {plural(pieces, 'piece')} · {fullnessLabel(t.fullness, pieces)}
                 </span>
                 <span className="tote-card__meta">{placePath(placeById, t.placeId) || 'Place not set'}</span>
                 {pg && <span className="tote-card__meta">{pg}</span>}

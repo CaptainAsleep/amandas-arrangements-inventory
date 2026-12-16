@@ -12,7 +12,7 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
 }
 
 /** R10a: quick manual fullness, Amanda judges what fits. */
-export function FullnessControl({ value, onChange, disabled }: { value: Fullness; onChange: (f: Fullness) => void; disabled?: boolean }) {
+export function FullnessControl({ value, onChange, disabled }: { value: Fullness | null; onChange: (f: Fullness) => void; disabled?: boolean }) {
   return (
     <div className="fullness" role="radiogroup" aria-label="How full is this tote?">
       {FULLNESS.map((name, i) => (
@@ -22,7 +22,7 @@ export function FullnessControl({ value, onChange, disabled }: { value: Fullness
           role="radio"
           aria-checked={value === i}
           disabled={disabled}
-          className={`fullness__step ${i <= value ? 'fullness__step--filled' : ''} ${value === i ? 'fullness__step--on' : ''}`}
+          className={`fullness__step ${value !== null && i <= value ? 'fullness__step--filled' : ''} ${value === i ? 'fullness__step--on' : ''}`}
           onClick={() => onChange(i as Fullness)}
           title={name}
         >
