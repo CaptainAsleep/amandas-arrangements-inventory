@@ -14,6 +14,7 @@ import { useUploads } from '../media/UploadsProvider';
 import { Sheet } from '../ui/Sheet';
 import { Empty, Field } from '../ui/controls';
 import { ChangeSheet } from './ChangeSheet';
+import { AddItemSheet } from './AddItemSheet';
 import { describeValue, ProductFields, type ProductDraft } from './ProductFields';
 import { categoryName, fieldsFor } from '../domain/classification';
 
@@ -47,6 +48,7 @@ function ProductView({ p }: { p: Product }) {
   const { canEdit } = useAuth();
   const { queue, summary } = useUploads();
   const [editing, setEditing] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [changing, setChanging] = useState<{ locationId: string; status: Status; qty: number } | null>(null);
   const [lots, setLots] = useState<Acquisition[]>([]);
   const [retired, setRetired] = useState<Retirement[]>([]);
@@ -98,9 +100,16 @@ function ProductView({ p }: { p: Product }) {
         subtitle={p.kind === 'arrangement' ? 'Arrangement' : undefined}
         actions={
           canEdit && (
-            <button className="btn btn--quiet btn--small" onClick={() => setEditing(true)}>
-              Edit
-            </button>
+            <>
+              {p.status !== 'retired' && !(p.tracking === 'unique' && p.ownedQty > 0) && (
+                <button className="btn btn--quiet btn--small" onClick={() => setAdding(true)}>
+                  Add pieces
+                </button>
+              )}
+              <button className="btn btn--quiet btn--small" onClick={() => setEditing(true)}>
+                Edit
+              </button>
+            </>
           )
         }
       />
@@ -258,6 +267,7 @@ function ProductView({ p }: { p: Product }) {
         </div>
       </div>
 
+      {adding && <AddItemSheet product={p} onClose={() => setAdding(false)} />}
       {editing && <EditProductSheet p={p} onClose={() => setEditing(false)} />}
       {changing && (
         <ChangeSheet

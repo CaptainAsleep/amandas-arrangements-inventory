@@ -84,7 +84,9 @@ export function ReceiptsList() {
           {list.map((r) => {
             const first = r.files?.[0];
             return (
-              <li key={r.id} className="row">
+              <li key={r.id} className="row-item">
+                {/* The whole card, the "to finish" tag included, opens the receipt (Amanda, Dec 15). */}
+                <Link className="row row--link" to={`/receipts/${r.id}`}>
                 {first?.thumb ? (
                   <StoredImage path={first.thumb} alt="" />
                 ) : (
@@ -93,9 +95,7 @@ export function ReceiptsList() {
                   </div>
                 )}
                 <div className="row__main">
-                  <Link className="row__title" to={`/receipts/${r.id}`}>
-                    {r.retailer || 'Unnamed store'}
-                  </Link>
+                  <span className="row__title">{r.retailer || 'Unnamed store'}</span>
                   <div className="card__meta">
                     {r.date ? formatDate(r.date) : 'No date'}
                     {r.storeLocation ? ` · ${r.storeLocation}` : ''} · {formatMoney(r.totalCents)}
@@ -106,8 +106,10 @@ export function ReceiptsList() {
                 ) : (
                   <span className="tag tag--draft">
                     {r.lineCount ? `${r.openTasks ?? r.openLines} to ${r.openTasks !== undefined ? 'catalog' : 'finish'}` : 'No lines yet'}
+                    <span aria-hidden="true"> ›</span>
                   </span>
                 )}
+                </Link>
               </li>
             );
           })}

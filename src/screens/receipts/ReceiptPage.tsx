@@ -326,7 +326,15 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
               const t = taskOfLine(l.id);
               const st = l.excluded ? 'resolved' : lineState(l);
               return (
-                <li key={l.id} className={`row row--noimg line line--${l.class} line--${st}${l.excluded ? ' line--excluded' : ''}`}>
+                <li
+                  key={l.id}
+                  className={`row row--noimg line line--${l.class} line--${st}${l.excluded ? ' line--excluded' : ''}`}
+                  onClick={(e) => {
+                    if (fromControl(e) || (!canEdit && !l.overlap)) return;
+                    if (l.overlap) setReviewLine(l.id);
+                    else if (t) setOpenTask(t.id);
+                  }}
+                >
                   <button
                     type="button"
                     className="line__main"
@@ -478,7 +486,16 @@ function TaskRow({
   const sku = skuOf(t);
   const label = taskStateLabel(t);
   return (
-    <li className={`row row--noimg line line--${t.cls === 'mixed' ? 'inventory' : t.cls} line--${t.state}${t.review ? ' line--review' : ''}${selecting ? ' row--select' : ''}`}>
+    <li
+      className={`row row--noimg line line--${t.cls === 'mixed' ? 'inventory' : t.cls} line--${t.state}${t.review ? ' line--review' : ''}${selecting ? ' row--select' : ''}`}
+      onClick={(e) => {
+        // The whole card is the tap target, not just its text (Amanda, Dec 15).
+        if (fromControl(e)) return;
+        if (selecting) {
+          if (eligible) onToggle();
+        } else if (canOpen) onOpen();
+      }}
+    >
       {selecting && (
         <input type="checkbox" className="row__pick" disabled={!eligible} checked={checked} onChange={onToggle} aria-label={`Choose ${t.description || 'line'}`} />
       )}
@@ -523,6 +540,11 @@ function TaskRow({
       {t.lines.length > 1 && <TaskLines task={t} />}
     </li>
   );
+}
+
+/** A tap that already landed on a control inside the card is handled there. */
+function fromControl(e: { target: EventTarget }): boolean {
+  return !!(e.target as HTMLElement).closest('button, input, a, select, details, label');
 }
 
 function taskStateLabel(t: CatalogTask): string {

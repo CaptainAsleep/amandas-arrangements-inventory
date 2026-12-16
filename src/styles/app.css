@@ -2651,3 +2651,33 @@ input[type='date']::-webkit-calendar-picker-indicator {
   border-color: var(--sage);
   background: #f4f2e8;
 }
+
+/* Whole-card tap targets: receipt list and receipt lines (Amanda, Dec 15). */
+.row-item {
+  list-style: none;
+}
+.row.row--link {
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+.row--link,
+.line,
+.line__main,
+.line__state {
+  touch-action: manipulation; /* no double-tap-zoom wait before the tap registers */
+  -webkit-tap-highlight-color: transparent;
+}
+.line {
+  cursor: pointer;
+}
+.row--link:active,
+.line:active {
+  background: var(--cream-deep);
+}
+@media (hover: hover) {
+  .row--link:hover,
+  .line:hover {
+    background: color-mix(in srgb, var(--cream-deep) 55%, transparent);
+  }
+}

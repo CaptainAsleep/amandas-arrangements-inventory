@@ -15,6 +15,8 @@ import {
 } from '../../domain/search';
 import { StoredImage } from '../../media/StoredImage';
 import { Empty } from '../../ui/controls';
+import { useAuth } from '../../lib/auth';
+import { AddItemSheet } from '../AddItemSheet';
 import { PageHeader } from '../../ui/PageHeader';
 import { FilterSheet, useActiveChips } from './FilterSheet';
 import { ItemLocations } from './ItemLocations';
@@ -84,6 +86,8 @@ export function Find() {
   const [preferred, setPreferred] = useState<View>(storedView);
   const view: View = (params.get('view') as View | null) ?? preferred;
   const [sheet, setSheet] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const { canEdit } = useAuth();
   const chips = useActiveChips(filters);
 
   const setFilters = (f: Filters) => {
@@ -142,7 +146,16 @@ export function Find() {
 
   return (
     <section className="page--find">
-      <PageHeader title="Find" />
+      <PageHeader
+        title="Find"
+        actions={
+          canEdit && (
+            <button className="btn btn--small" onClick={() => setAdding(true)}>
+              + Add item
+            </button>
+          )
+        }
+      />
       <div className="find-bar">
         <input
           type="search"
@@ -202,7 +215,7 @@ export function Find() {
 
       {!inv.ready ? null : !results.length ? (
         <Empty>
-          {inv.products.length ? 'Nothing matches. Try removing a filter.' : 'Nothing cataloged yet. Open a tote and add items.'}
+          {inv.products.length ? 'Nothing matches. Try removing a filter.' : 'Nothing cataloged yet. Tap “+ Add item”, or open a tote and add items there.'}
         </Empty>
       ) : view === 'items' ? (
         sections.length === 1 ? (
@@ -266,6 +279,7 @@ export function Find() {
         })
       )}
 
+      {adding && <AddItemSheet onClose={() => setAdding(false)} />}
       {sheet && (
         <FilterSheet
           filters={filters}
