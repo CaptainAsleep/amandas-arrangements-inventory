@@ -204,6 +204,9 @@ describe('retrying refused readings', async () => {
     }, [1], async () => {});
     expect(out).toBe('read');
     expect(readingFailureReason(aborted)).toMatch(/cut off/);
+    const long = new Error('AI: Error fetching from https://firebasevertexai.googleapis.com/v1beta/projects/aa-inventory/locations/global/publishers/google/models/gemini-3.8-flash:generateContent: [400 ] Request contains an invalid argument.');
+    expect(readingFailureReason(long)).toBe('[400 ] Request contains an invalid argument.');
+    expect(readingFailureReason(new Error('AI: Error fetching from https://x/y:generateContent: [413 ] Too large'))).toMatch(/too large/);
   });
 });
 

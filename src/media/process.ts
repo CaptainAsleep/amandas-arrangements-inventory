@@ -1,4 +1,4 @@
-import { PREVIEW_MAX, PREVIEW_QUALITY, READING_QUALITY, THUMB_MAX, THUMB_QUALITY, fitWithin, readingPixelsFor, readingSize } from './sizing';
+import { PREVIEW_MAX, PREVIEW_QUALITY, READING_QUALITY, THUMB_MAX, THUMB_QUALITY, budgetScale, fitWithin, readingPixelsFor, readingSize } from './sizing';
 
 /**
  * Turns one captured file into what we store (R19):
@@ -113,19 +113,42 @@ async function render(file: Blob, size: { width: number; height: number }, quali
 
 /**
  * The image sent to the receipt reader: the original when it is already a
- * sensible size and type, otherwise a ≤4096px / ≤12 MP JPEG made from the
- * original (never from the 1600px preview, which is too small for long receipts).
+ * sensible size and type, otherwise a ≤4096px JPEG within `maxPixels`, made
+ * from the original (never from the 1600px preview, too small for long receipts).
  */
-export async function readingImage(img: ProcessedImage, sections = 1): Promise<{ blob: Blob; mimeType: string }> {
+async function readingImage(img: ProcessedImage, maxPixels: number, allowOriginal: boolean): Promise<{ blob: Blob; mimeType: string }> {
   if (img.contentType === 'application/pdf' || img.width === null || img.height === null) {
     return { blob: img.original, mimeType: img.contentType };
   }
-  const size = readingSize(img.width, img.height, readingPixelsFor(sections));
+  const size = readingSize(img.width, img.height, maxPixels);
   const fits = size.width === img.width && size.height === img.height;
-  if (fits && /^image\/(jpeg|png|webp)$/.test(img.contentType) && img.original.size <= 6_000_000) {
+  if (allowOriginal && fits && /^image\/(jpeg|png|webp)$/.test(img.contentType) && img.original.size <= 6_000_000) {
     return { blob: img.original, mimeType: img.contentType };
   }
   const run = chain.then(() => render(img.original, size, READING_QUALITY));
   chain = run.catch(() => undefined);
   return { blob: await run, mimeType: 'image/jpeg' };
+}
+
+/**
+ * Everything sent for one reading, kept under Google's 20 MB request limit:
+ * if the photos come out too large together, all of them are made smaller
+ * (up to twice more) until they fit. A PDF can't be shrunk; one that is too
+ * large fails with a plain reason.
+ */
+export async function readingImages(imgs: ProcessedImage[]): Promise<{ blob: Blob; mimeType: string }[]> {
+  let cap = readingPixelsFor(imgs.length);
+  let parts = await Promise.all(imgs.map((img) => readingImage(img, cap, true)));
+  for (let round = 0; round < 3; round++) {
+    const bytes = parts.reduce((n, p) => n + p.blob.size, 0);
+    const k = budgetScale(bytes);
+    if (k === 1) return parts;
+    if (imgs.every((img) => img.width === null)) break; // PDFs only: nothing to shrink
+    cap = Math.floor(cap * k);
+    parts = await Promise.all(imgs.map((img) => readingImage(img, cap, false)));
+  }
+  if (budgetScale(parts.reduce((n, p) => n + p.blob.size, 0)) !== 1) {
+    throw new Error('TOO_LARGE: The photos are too large to read together. Read fewer sections at once, or add the rest as a page after saving.');
+  }
+  return parts;
 }

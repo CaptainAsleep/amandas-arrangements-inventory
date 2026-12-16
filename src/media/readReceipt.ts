@@ -229,6 +229,8 @@ export async function withRetries<T>(
  */
 export function readingFailureReason(e: unknown): string {
   const m = String((e as Error)?.message ?? e);
+  if (/TOO_LARGE/.test(m)) return m.replace(/^.*TOO_LARGE:\s*/, '');
+  if (/\[413/.test(m)) return 'The photos were too large to send together. Read fewer sections at once, or add the rest as a page after saving.';
   if (/AppCheck|attestation/i.test(m)) return 'Security check refused (App Check).';
   if (/eligible paid billing/i.test(m)) return 'Google refused: billing not yet accepted for AI.';
   if (/\[429/.test(m)) return 'Google is busy (rate limit). Try again in a minute.';
@@ -237,5 +239,10 @@ export function readingFailureReason(e: unknown): string {
   if (isCutOff(e)) return 'The connection was cut off before the reading finished. Keep the app open while it reads, then try again.';
   if (/Failed to fetch|Load failed|network|offline/i.test(m)) return 'No connection.';
   if (/JSON/i.test(m)) return 'The reading came back garbled.';
-  return m.replace(/^FirebaseError:\s*/, '').slice(0, 120);
+  // Drop the long Google address so the part that explains the failure shows.
+  return m
+    .replace(/^FirebaseError:\s*/, '')
+    .replace(/^AI:\s*/, '')
+    .replace(/Error fetching from \S+:\s/, '')
+    .slice(0, 160);
 }

@@ -17,6 +17,22 @@ export const READING_QUALITY = 0.88;
  */
 export const READING_TOTAL_PIXELS = 50_400_000;
 
+/**
+ * Google refuses a reading request over 20 MB, and photos travel as base64
+ * (a third larger). The photos of one reading together stay under this, which
+ * leaves room for the encoding and the instructions.
+ */
+export const READING_BUDGET_BYTES = 13_500_000;
+
+/**
+ * How much to scale each photo's pixel cap so photos totalling `bytes` fit the
+ * budget, with a margin (JPEG size tracks pixel count only roughly). 1 = fits.
+ */
+export function budgetScale(bytes: number, budget = READING_BUDGET_BYTES): number {
+  if (bytes <= budget) return 1;
+  return Math.max(0.05, (budget / bytes) * 0.85);
+}
+
 /** Pixel cap per photo when `sections` photos are read together. */
 export function readingPixelsFor(sections: number): number {
   return Math.min(READING_MAX_PIXELS, Math.floor(READING_TOTAL_PIXELS / Math.max(1, sections)));

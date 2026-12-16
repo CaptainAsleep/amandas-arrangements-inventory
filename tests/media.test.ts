@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { backoffMs, idbQueueStore, UploadQueue, type QueueStore, type UploadBackend } from '../src/media/queue';
-import { fitWithin, photoFolder, readingPixelsFor, readingSize } from '../src/media/sizing';
+import { budgetScale, fitWithin, photoFolder, readingPixelsFor, readingSize, READING_BUDGET_BYTES } from '../src/media/sizing';
 import type { ProcessedImage } from '../src/media/process';
 
 const img = (type = 'image/jpeg'): ProcessedImage => ({
@@ -179,5 +179,16 @@ describe('reading size for receipts', () => {
     const ten = readingSize(3024, 4032, readingPixelsFor(10));
     expect(ten.width * ten.height).toBeLessThanOrEqual(5_040_000);
     expect(ten.width).toBeGreaterThan(1900);
+  });
+});
+
+describe('reading request stays under Google’s 20 MB limit', () => {
+  it('leaves photos alone when they fit, and shrinks them with margin when they don’t', () => {
+    expect(budgetScale(5_000_000)).toBe(1);
+    expect(budgetScale(READING_BUDGET_BYTES)).toBe(1);
+    const k = budgetScale(30_000_000); // six full-size phone photos
+    expect(k).toBeLessThan(READING_BUDGET_BYTES / 30_000_000);
+    // base64 of the budget plus room for instructions is under 20 MB
+    expect((READING_BUDGET_BYTES * 4) / 3).toBeLessThan(19_000_000);
   });
 });

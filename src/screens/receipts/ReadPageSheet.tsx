@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useInventory } from '../../data/InventoryProvider';
 import { addLines, updateReceipt, type ReceiptDoc } from '../../data/receiptOps';
 import { formatMoney, lineTotal, type ReceiptLine } from '../../domain/receipts';
-import { readingImage, type ProcessedImage } from '../../media/process';
+import { readingImages, type ProcessedImage } from '../../media/process';
 import { readReceipt, readingFailureReason } from '../../media/readReceipt';
 import { markDuplicates, readingIsEmpty, type ReadLine, type ReceiptReading } from '../../media/receiptReading';
 import { Sheet } from '../../ui/Sheet';
@@ -40,7 +40,7 @@ export function ReadPageSheet({
     const { r, lines, pages } = start;
     void (async () => {
       try {
-        const parts = await Promise.all(pages.map((p) => readingImage(p, pages.length)));
+        const parts = await readingImages(pages);
         const reading = await readReceipt(parts, lines.length ? 'page' : 'receipt');
         if (!live) return;
         if (readingIsEmpty(reading)) return setState('failed');

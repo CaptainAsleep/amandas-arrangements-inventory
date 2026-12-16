@@ -6,7 +6,7 @@ import { formatMoney, lineTotal } from '../../domain/receipts';
 import { useAuth } from '../../lib/auth';
 import { StoredImage } from '../../media/StoredImage';
 import { CaptureButton } from '../../media/CaptureButton';
-import { readingImage, type ProcessedImage } from '../../media/process';
+import { readingImages, type ProcessedImage } from '../../media/process';
 import { MAX_SECTIONS, readReceipt, readerStatus, readingFailureReason } from '../../media/readReceipt';
 import { readingIsEmpty, type ReadLine, type ReceiptReading } from '../../media/receiptReading';
 import { useUploads } from '../../media/UploadsProvider';
@@ -198,7 +198,7 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
     }
     setStep('reading');
     try {
-      const parts = await Promise.all(list.map((x) => readingImage(x.img, list.length)));
+      const parts = await readingImages(list.map((x) => x.img));
       const r = await readReceipt(parts);
       if (readingIsEmpty(r)) {
         setRead('failed');
