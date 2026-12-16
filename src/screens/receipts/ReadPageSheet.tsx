@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { useInventory } from '../../data/InventoryProvider';
 import { addLines, updateReceipt, type ReceiptDoc } from '../../data/receiptOps';
 import { formatMoney, lineTotal, type ReceiptLine } from '../../domain/receipts';
-import { readingImages, type ProcessedImage } from '../../media/process';
-import { readReceipt, readingFailureReason } from '../../media/readReceipt';
+import { type ProcessedImage } from '../../media/process';
+import { readSections, readingFailureReason } from '../../media/readReceipt';
 import { markDuplicates, readingIsEmpty, type ReadLine, type ReceiptReading } from '../../media/receiptReading';
 import { Sheet } from '../../ui/Sheet';
 
@@ -40,9 +40,9 @@ export function ReadPageSheet({
     const { r, lines, pages } = start;
     void (async () => {
       try {
-        const parts = await readingImages(pages);
-        const reading = await readReceipt(parts, lines.length ? 'page' : 'receipt');
+        const { reading, failed } = await readSections(pages, lines.length ? 'page' : 'receipt');
         if (!live) return;
+        if (failed.length) setWhy(failed.map((f) => `Pages ${f.from}–${f.to} couldn’t be read (${f.why}).`).join(' '));
         if (readingIsEmpty(reading)) return setState('failed');
         setFound(markDuplicates(reading.items, lines).map((x) => ({ ...x, keep: !x.duplicate })));
         // Only fill header fields the receipt doesn't have yet; never overwrite what Amanda entered.
@@ -120,6 +120,7 @@ export function ReadPageSheet({
       )}
       {state === 'review' && (
         <>
+          {why && <p className="read-why" style={{ margin: 0 }}>{why}</p>}
           {found.length ? (
             <ul className="pick-lines" aria-label="Lines read from the page">
               {found.map((x, i) => (

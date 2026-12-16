@@ -6,8 +6,8 @@ import { formatMoney, lineTotal } from '../../domain/receipts';
 import { useAuth } from '../../lib/auth';
 import { StoredImage } from '../../media/StoredImage';
 import { CaptureButton } from '../../media/CaptureButton';
-import { readingImages, type ProcessedImage } from '../../media/process';
-import { MAX_SECTIONS, readReceipt, readerStatus, readingFailureReason } from '../../media/readReceipt';
+import { type ProcessedImage } from '../../media/process';
+import { BATCH_SECTIONS, MAX_SECTIONS, readSections, readerStatus, readingFailureReason } from '../../media/readReceipt';
 import { readingIsEmpty, type ReadLine, type ReceiptReading } from '../../media/receiptReading';
 import { useUploads } from '../../media/UploadsProvider';
 import { Sheet } from '../../ui/Sheet';
@@ -151,6 +151,10 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
   const [totals, setTotals] = useState<Pick<ReceiptReading, 'subtotalCents' | 'discountCents' | 'taxCents' | 'totalCents'> | null>(null);
   const [items, setItems] = useState<ReadLine[]>([]);
   const [why, setWhy] = useState<string | null>(null);
+  /** Batches done / total while a long receipt is read in parts. */
+  const [progress, setProgress] = useState<{ done: number; of: number } | null>(null);
+  /** Notes about a long receipt's reading: sections that failed, lines read twice at a join. */
+  const [notes, setNotes] = useState<string[]>([]);
   const [keepItems, setKeepItems] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -163,6 +167,8 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
 
   function clearReading() {
     setWhy(null);
+    setNotes([]);
+    setProgress(null);
     setRead('none');
     setRetailer('');
     setStoreLocation('');
@@ -198,8 +204,17 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
     }
     setStep('reading');
     try {
-      const parts = await readingImages(list.map((x) => x.img));
-      const r = await readReceipt(parts);
+      const { reading: r, failed, seamRepeats } = await readSections(
+        list.map((x) => x.img),
+        'receipt',
+        (done, of) => setProgress(of > 1 ? { done, of } : null),
+      );
+      setNotes([
+        ...failed.map((f) => `Sections ${f.from}–${f.to} couldn’t be read (${f.why}). Add those lines by hand or as a page after saving.`),
+        ...(seamRepeats
+          ? [`${seamRepeats} line${seamRepeats === 1 ? ' was' : 's were'} read twice where photos overlapped and ${seamRepeats === 1 ? 'is' : 'are'} listed once. Check against the receipt if the total looks off.`]
+          : []),
+      ]);
       if (readingIsEmpty(r)) {
         setRead('failed');
         setWhy('Nothing readable came back from the photo.');
@@ -325,7 +340,12 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
             <CaptureButton label="Add another section" onCaptured={(p) => addSection(p)} />
           ) : (
             <p className="muted" style={{ margin: 0 }}>
-              That’s the most read at once. Add any remaining part as a page after saving.
+              That’s the most for one receipt before saving. Add any remaining part as a page after saving.
+            </p>
+          )}
+          {n > BATCH_SECTIONS && (
+            <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
+              Read in {Math.ceil(n / BATCH_SECTIONS)} parts, then joined in order.
             </p>
           )}
         </>
@@ -334,7 +354,13 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
       {step === 'reading' && (
         <div role="status" aria-live="polite">
           {strip(false)}
-          <p className="reading-status">{n > 1 ? `Reading ${n} sections… this can take up to a minute.` : 'Reading the receipt…'}</p>
+          <p className="reading-status">
+            {progress
+              ? `Reading ${n} sections in ${progress.of} parts… ${progress.done} of ${progress.of} done.`
+              : n > 1
+                ? `Reading ${n} sections… this can take up to a minute.`
+                : 'Reading the receipt…'}
+          </p>
         </div>
       )}
 
@@ -347,6 +373,11 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
                 {read === 'some' && 'Read from the receipt. Check each field before saving.'}
                 {read === 'failed' && 'Couldn’t read this one. Fill in the store and date.'}
                 {read === 'failed' && why && <span className="read-why">Reason: {why}</span>}
+                {notes.map((t, i) => (
+                  <span key={i} className="read-why">
+                    {t}
+                  </span>
+                ))}
                 {read === 'off' && `${n > 1 ? 'Photos' : 'Photo'} ready. Fill in the store and date.`}
               </p>
             </>

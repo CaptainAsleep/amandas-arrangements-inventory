@@ -11,7 +11,8 @@
 import { AgentPlatformBackend, getAI, getGenerativeModel, Schema } from 'firebase/ai';
 import { getFirebase } from '../lib/firebase';
 import { useEmulator } from '../lib/env';
-import { EMPTY_READING, normalizeReading, type ReceiptReading } from './receiptReading';
+import { EMPTY_READING, batchRanges, mergeBatches, normalizeReading, type ReceiptReading } from './receiptReading';
+import { readingImages, type ProcessedImage } from './process';
 
 // Flash-Lite skipped line items and dates on denser receipts in live tests; Flash read them all (~7s).
 const MODEL = 'gemini-3.8-flash';
@@ -97,8 +98,63 @@ export interface ReadingPart {
   mimeType: string;
 }
 
-/** At most this many photos are read together (request size and reliability). */
-export const MAX_SECTIONS = 10;
+/** Photos read in one request; a longer receipt is read in batches of this size. */
+export const BATCH_SECTIONS = 5;
+/** Sections one receipt can have before saving (phone memory: each photo is held until saved). */
+export const MAX_SECTIONS = 30;
+/** Batches read at the same time. */
+const PARALLEL = 2;
+
+export interface BatchedReading {
+  reading: ReceiptReading;
+  /** Lines read twice where two batches meet, kept once. */
+  seamRepeats: number;
+  /** Batches that couldn't be read (1-based section numbers), with why. */
+  failed: { from: number; to: number; why: string }[];
+}
+
+/**
+ * Reads any number of sections: up to 5 in one request, more in consecutive
+ * batches of up to 5 (two at a time), joined in order. The first batch reads
+ * the store and date; the rest read only lines and totals. A batch that fails
+ * is reported with its section numbers; the others are still used. Throws only
+ * if nothing at all could be read.
+ */
+export async function readSections(
+  imgs: ProcessedImage[],
+  mode: 'receipt' | 'page' = 'receipt',
+  onProgress?: (done: number, of: number) => void,
+): Promise<BatchedReading> {
+  const ranges = batchRanges(imgs.length, BATCH_SECTIONS);
+  const results: (ReceiptReading | null)[] = ranges.map(() => null);
+  const errors: unknown[] = ranges.map(() => null);
+  let done = 0;
+  onProgress?.(0, ranges.length);
+  let next = 0;
+  async function worker() {
+    while (next < ranges.length) {
+      const i = next++;
+      const [a, b] = ranges[i]!;
+      try {
+        const parts = await readingImages(imgs.slice(a, b));
+        results[i] = await readReceipt(parts, i === 0 ? mode : 'page');
+      } catch (e) {
+        console.warn(`Receipt reading: sections ${a + 1}-${b} failed`, e);
+        errors[i] = e;
+      }
+      onProgress?.(++done, ranges.length);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(PARALLEL, ranges.length) }, worker));
+  const read = results.filter((r): r is ReceiptReading => r !== null);
+  if (!read.length) throw errors.find(Boolean) ?? new Error('Nothing could be read.');
+  const { reading, seamRepeats } = mergeBatches(read);
+  return {
+    reading,
+    seamRepeats,
+    failed: ranges.flatMap(([a, b], i) => (results[i] ? [] : [{ from: a + 1, to: b, why: readingFailureReason(errors[i]) }])),
+  };
+}
 
 async function toBase64(blob: Blob): Promise<string> {
   const buf = new Uint8Array(await blob.arrayBuffer());
@@ -157,7 +213,7 @@ export async function readReceipt(parts: ReadingPart[], mode: 'receipt' | 'page'
       temperature: 0,
     },
   });
-  const used = parts.slice(0, MAX_SECTIONS);
+  const used = parts.slice(0, BATCH_SECTIONS);
   const request = [
     promptFor(used.length, mode, used.length === 1 && used[0]!.mimeType === 'application/pdf'),
     ...(await Promise.all(

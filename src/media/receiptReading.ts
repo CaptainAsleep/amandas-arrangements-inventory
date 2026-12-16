@@ -167,3 +167,57 @@ export function markDuplicates(read: ReadLine[], existing: ExistingLine[]): { li
     return { line, duplicate: i >= 0 };
   });
 }
+
+const lineKey = (l: ReadLine) => `${norm(l.itemNumber)}|${norm(l.description)}|${l.purchaseQty}|${amount(l) ?? ''}`;
+
+/** Most lines one join between neighboring photos can repeat. */
+const MAX_SEAM = 6;
+
+/**
+ * Joins readings of consecutive batches of one long receipt's photos.
+ * Neighboring photos overlap, so the last lines of one batch can come back as
+ * the first lines of the next: the longest run that ends one batch and starts
+ * the next (up to a few lines) is kept once. Store, place and date come from
+ * the first batch that has them; totals from the last (they print at the bottom).
+ */
+export function mergeBatches(batches: ReceiptReading[]): { reading: ReceiptReading; seamRepeats: number } {
+  let items: ReadLine[] = [];
+  let seamRepeats = 0;
+  for (const b of batches) {
+    let k = Math.min(MAX_SEAM, items.length, b.items.length);
+    for (; k > 0; k--) {
+      const tail = items.slice(items.length - k).map(lineKey);
+      if (b.items.slice(0, k).every((l, i) => lineKey(l) === tail[i])) break;
+    }
+    seamRepeats += k;
+    items = items.concat(b.items.slice(k));
+  }
+  const first = <K extends keyof ReceiptReading>(key: K) => batches.find((b) => b[key] !== null)?.[key] ?? null;
+  const last = <K extends keyof ReceiptReading>(key: K) => [...batches].reverse().find((b) => b[key] !== null)?.[key] ?? null;
+  return {
+    reading: {
+      retailer: first('retailer') as string | null,
+      storeLocation: first('storeLocation') as string | null,
+      date: first('date') as string | null,
+      subtotalCents: last('subtotalCents') as number | null,
+      discountCents: last('discountCents') as number | null,
+      taxCents: last('taxCents') as number | null,
+      totalCents: last('totalCents') as number | null,
+      items,
+    },
+    seamRepeats,
+  };
+}
+
+/** Splits n photos into consecutive batches of at most `size`, as even as possible (7 → 4 + 3). */
+export function batchRanges(n: number, size: number): [number, number][] {
+  const count = Math.ceil(n / size);
+  const out: [number, number][] = [];
+  let start = 0;
+  for (let i = 0; i < count; i++) {
+    const len = Math.floor(n / count) + (i < n % count ? 1 : 0);
+    out.push([start, start + len]);
+    start += len;
+  }
+  return out;
+}

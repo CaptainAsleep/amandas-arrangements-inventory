@@ -264,3 +264,41 @@ describe('Hobby Lobby sale lines (real receipt, Dec 1 2026)', () => {
     expect(r.items[0]).toMatchObject({ lineDiscountCents: null, lineTotalCents: 999 });
   });
 });
+
+describe('long receipts read in batches', async () => {
+  const { mergeBatches, batchRanges } = await import('../src/media/receiptReading');
+  const line = (d: string, cents: number) => ({
+    itemNumber: '',
+    description: d,
+    purchaseQty: 1,
+    regularPriceCents: null,
+    actualPriceCents: cents,
+    lineDiscountCents: null,
+    lineTotalCents: cents,
+  });
+  const reading = (items: ReturnType<typeof line>[], extra = {}) => ({
+    retailer: null, storeLocation: null, date: null, subtotalCents: null, discountCents: null, taxCents: null, totalCents: null, items, ...extra,
+  });
+  it('splits evenly: 7 → 4 + 3, 12 → 4 + 4 + 4, 5 → one request', () => {
+    expect(batchRanges(7, 5)).toEqual([[0, 4], [4, 7]]);
+    expect(batchRanges(12, 5)).toEqual([[0, 4], [4, 8], [8, 12]]);
+    expect(batchRanges(5, 5)).toEqual([[0, 5]]);
+  });
+  it('keeps lines repeated where two batches’ photos overlap once, and takes header from the top and totals from the bottom', () => {
+    const a = reading([line('A', 100), line('B', 200), line('C', 300)], { retailer: 'Hobby Lobby', date: '2026-12-01', totalCents: 999 });
+    const b = reading([line('B', 200), line('C', 300), line('D', 400)], { totalCents: 1000, taxCents: 60 });
+    const { reading: r, seamRepeats } = mergeBatches([a, b]);
+    expect(r.items.map((l) => l.description)).toEqual(['A', 'B', 'C', 'D']);
+    expect(seamRepeats).toBe(2);
+    expect(r.retailer).toBe('Hobby Lobby');
+    expect(r.totalCents).toBe(1000);
+    expect(r.taxCents).toBe(60);
+  });
+  it('keeps everything when the batches don’t repeat anything, including the same item rung up twice in one batch', () => {
+    const a = reading([line('X', 999), line('X', 999)]);
+    const b = reading([line('Y', 100)]);
+    const { reading: r, seamRepeats } = mergeBatches([a, b]);
+    expect(r.items).toHaveLength(3);
+    expect(seamRepeats).toBe(0);
+  });
+});
