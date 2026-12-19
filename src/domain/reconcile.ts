@@ -14,7 +14,20 @@ export interface ReadingMeta {
   /** Photos that couldn't be read. */
   unread: { from: number; to: number; why?: string }[];
   /** Where neighboring photos met and what was found. */
-  seams: { upper: number; lower: number; overlap: number; confident: boolean; gap: boolean; unread: boolean }[];
+  seams: {
+    upper: number;
+    lower: number;
+    overlap: number;
+    confident: boolean;
+    gap: boolean;
+    unread: boolean;
+    /** Lined up by this margin mark. */
+    mark?: number | null;
+    /** A margin mark in both photos didn't line up with the print. */
+    markConflict?: number | null;
+    /** Margin marks seen in only one of the two photos. */
+    loneMarks?: number[];
+  }[];
 }
 
 export type ReconcileIssue =
@@ -27,6 +40,10 @@ export type ReconcileIssue =
   | { kind: 'unread'; from: number; to: number; why?: string }
   /** No shared line was found between two photos: one may have been missed. */
   | { kind: 'gap'; upper: number; lower: number }
+  /** A margin mark was read in only one of two neighboring photos, so that join wasn't pinned by it. */
+  | { kind: 'loneMark'; mark: number; upper: number; lower: number }
+  /** A margin mark is in both photos, but the lines beside it don't match. */
+  | { kind: 'markConflict'; mark: number; upper: number; lower: number }
   | { kind: 'unknownAmounts'; count: number }
   /** Two identical lines worth exactly the excess, with no photo information (older receipts, typed lines). */
   | { kind: 'doubled'; lines: [ReceiptLine, ReceiptLine] };
@@ -143,6 +160,11 @@ export function reconcile(r: ReceiptHeader & { reading?: ReadingMeta | null }, l
   for (const u of r.reading?.unread ?? []) issues.push({ kind: 'unread', from: u.from, to: u.to, why: u.why });
   if (diff !== null && diff > 0) {
     for (const s of r.reading?.seams ?? []) if (s.gap && s.upper > 0) issues.push({ kind: 'gap', upper: s.upper, lower: s.lower });
+  }
+  // Margin marks that didn't do their job are worth a look whether or not the totals match.
+  for (const s of r.reading?.seams ?? []) {
+    if (s.markConflict) issues.push({ kind: 'markConflict', mark: s.markConflict, upper: s.upper, lower: s.lower });
+    for (const mark of s.loneMarks ?? []) issues.push({ kind: 'loneMark', mark, upper: s.upper, lower: s.lower });
   }
   if (unknown) issues.push({ kind: 'unknownAmounts', count: unknown });
 

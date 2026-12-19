@@ -30,7 +30,7 @@ export function linesFromJoin(
   const touch: LinesFromJoin['touch'] = [];
   const shift = (n: number) => (n === 0 ? 0 : n + off);
   const lines = join.lines.map((l, i): ReadLineInput => {
-    const { section, pos, cutOff, pair, excluded, ...printed } = l;
+    const { section, pos, cutOff, mark, pair, excluded, ...printed } = l;
     let overlap: LineOverlap | null = null;
     if (pair) {
       const otherLineId = pair.other.index !== undefined ? ids[pair.other.index]! : pair.other.lineId!;
@@ -42,7 +42,13 @@ export function linesFromJoin(
     return {
       ...printed,
       id: ids[i],
-      source: { section: section === null ? null : section + off, pos, fileId: opts.fileIdFor(section), cutOff: cutOff ?? null },
+      source: {
+        section: section === null ? null : section + off,
+        pos,
+        fileId: opts.fileIdFor(section),
+        cutOff: cutOff ?? null,
+        ...(mark ? { mark } : {}),
+      },
       overlap,
       excluded,
     };
@@ -67,8 +73,23 @@ export function readingMeta(
 }
 
 /** A short account of what the join did, for the review screen. */
-export function joinNotes(join: JoinResult): { countedOnce: number; toReview: number } {
+export function joinNotes(join: JoinResult): {
+  countedOnce: number;
+  toReview: number;
+  /** Joins lined up by a margin mark. */
+  byMark: number;
+  /** Margin marks seen in only one photo. */
+  loneMarks: number[];
+  /** Marks in both photos that didn't line up with the print. */
+  markConflicts: number[];
+} {
   const countedOnce = join.lines.filter((l) => l.excluded).length;
   const toReview = join.lines.filter((l) => l.pair?.state === 'review' && (l.pair.other.lineId !== undefined || l.pair.other.index! < join.lines.indexOf(l))).length;
-  return { countedOnce, toReview };
+  return {
+    countedOnce,
+    toReview,
+    byMark: join.seams.filter((s) => s.mark).length,
+    loneMarks: join.seams.flatMap((s) => s.loneMarks ?? []),
+    markConflicts: join.seams.flatMap((s) => (s.markConflict ? [s.markConflict] : [])),
+  };
 }

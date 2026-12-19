@@ -18,6 +18,12 @@
  * Otherwise (a single line, or a run of identical lines) both readings are kept
  * and the pair is flagged for Amanda to decide: Count once or Keep both.
  * Nothing is dropped: a reading counted once is kept, marked, and restorable.
+ *
+ * Numbered margin marks come first. Amanda can write "1", "2", ... in the
+ * margin where one photo ends; the same number then shows at the bottom of one
+ * photo and the top of the next, which pins the overlap even inside a run of
+ * identical lines (the At Home receipt of Dec 13, 2026: three gold garland lines
+ * on a fold were counted twice). A mark seen in only one photo is reported.
  */
 import type { ReadLine } from './receiptReading';
 
@@ -35,6 +41,7 @@ export interface Comparable {
   lineDiscountCents: number | null;
   lineTotalCents: number | null;
   cutOff?: 'top' | 'bottom' | null;
+  mark?: number | null;
 }
 
 const norm = (s: string | null | undefined) => (s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -127,6 +134,46 @@ export interface SeamMatch {
   confident: boolean;
   /** Why, in a few words, for the review screen. */
   why: string;
+  /** The margin mark the photos were lined up by. */
+  mark?: number | null;
+  /** A margin mark is in both photos, but the lines beside it don't match: lined up by the print instead. */
+  markConflict?: number | null;
+}
+
+const marksIn = (lines: Comparable[]) => new Set(lines.flatMap((l) => (l.mark ? [l.mark] : [])));
+
+/**
+ * Lines the two photos up by a margin number that appears in both. The line
+ * marked N at the bottom of `upper` is the line marked N in `lower`, so
+ * everything from it down in `upper` is repeated at the top of `lower`. A mark
+ * written between two lines can be read beside either, so one line either way
+ * is allowed; the printed fields must not contradict the result.
+ * Returns null when there's no shared mark; `markConflict` when there is one
+ * but the lines beside it can't be the same paper.
+ */
+export function matchByMark(upper: Comparable[], lower: Comparable[]): SeamMatch | null {
+  const up = marksIn(upper);
+  const shared = [...marksIn(lower)].filter((m) => up.has(m));
+  if (!shared.length) return null;
+  for (const m of shared) {
+    let i = -1;
+    for (let x = upper.length - 1; x >= 0; x--) if (upper[x]!.mark === m) { i = x; break; }
+    const j = lower.findIndex((l) => l.mark === m);
+    const k0 = upper.length - i + j;
+    for (const k of [k0, k0 - 1, k0 + 1]) {
+      if (k < 1 || k > upper.length || k > lower.length) continue;
+      const tail = upper.slice(upper.length - k);
+      const head = lower.slice(0, k);
+      if (tail.some((l, n) => compareLines(l, head[n]!) === 'different')) continue;
+      return {
+        overlap: k,
+        confident: true,
+        mark: m,
+        why: `the margin mark “${m}” is in both photos, so ${k === 1 ? 'this line was' : `these ${k} lines were`} photographed twice`,
+      };
+    }
+  }
+  return { overlap: 0, confident: false, why: 'no shared line found', markConflict: shared[0]! };
 }
 
 /**
@@ -179,6 +226,12 @@ export interface Seam {
   gap: boolean;
   /** A photo between them wasn't read, so nothing could be compared. */
   unread: boolean;
+  /** Lined up by this margin mark, seen in both photos. */
+  mark?: number | null;
+  /** A margin mark in both photos didn't line up with the print; lined up by the print instead. */
+  markConflict?: number | null;
+  /** Margin marks seen in only one of these two photos: the other may have been read wrong or cut off. */
+  loneMarks?: number[];
 }
 
 export interface JoinResult {
@@ -214,8 +267,8 @@ export function joinSections(sections: SectionLines[], existing: { id: string; l
 
     if (prevExisting) {
       const upper = existing.map((e) => e.line);
-      const m = matchSeam(upper, mine);
-      seams.push({ upper: 0, lower: s.section, overlap: m.overlap, confident: m.confident, gap: m.overlap === 0, unread: false });
+      const m = seamMatch(upper, mine);
+      seams.push(seamOf(0, s.section, m));
       for (let i = 0; i < m.overlap; i++) {
         const ex = existing[existing.length - m.overlap + i]!;
         const line = out[start + i]!;
@@ -230,8 +283,8 @@ export function joinSections(sections: SectionLines[], existing: { id: string; l
         seams.push({ upper: prev.section, lower: s.section, overlap: 0, confident: false, gap: false, unread: true });
       } else {
         const upper = out.slice(prev.start, prev.end);
-        const m = matchSeam(upper, mine);
-        seams.push({ upper: prev.section, lower: s.section, overlap: m.overlap, confident: m.confident, gap: m.overlap === 0, unread: false });
+        const m = seamMatch(upper, mine);
+        seams.push(seamOf(prev.section, s.section, m));
         for (let i = 0; i < m.overlap; i++) {
           const ai = prev.end - m.overlap + i;
           const bi = start + i;
@@ -250,7 +303,49 @@ export function joinSections(sections: SectionLines[], existing: { id: string; l
     }
     prev = { section: s.section, start, end: out.length };
   }
+  flagLoneMarks(out, seams);
   return { lines: out, seams };
+}
+
+/** Margin marks first; the printed lines when there's no shared mark (or it doesn't fit). */
+function seamMatch(upper: Comparable[], lower: Comparable[]): SeamMatch {
+  const byMark = matchByMark(upper, lower);
+  if (byMark?.mark) return byMark;
+  const m = matchSeam(upper, lower);
+  return byMark?.markConflict ? { ...m, confident: false, markConflict: byMark.markConflict } : m;
+}
+
+function seamOf(upper: number, lower: number, m: SeamMatch): Seam {
+  return {
+    upper,
+    lower,
+    overlap: m.overlap,
+    confident: m.confident,
+    gap: m.overlap === 0,
+    unread: false,
+    ...(m.mark ? { mark: m.mark } : {}),
+    ...(m.markConflict ? { markConflict: m.markConflict } : {}),
+  };
+}
+
+/**
+ * A margin mark should show in two neighboring photos. One seen in a single
+ * photo goes on the join it should have pinned: the join below it when it's
+ * in the lower half of the photo, else the join above.
+ */
+function flagLoneMarks(lines: JoinedLine[], seams: Seam[]) {
+  const where = new Map<number, Set<number>>();
+  for (const l of lines) if (l.mark && l.section !== null) (where.get(l.mark) ?? where.set(l.mark, new Set()).get(l.mark)!).add(l.section);
+  const pinned = new Set(seams.flatMap((x) => (x.mark ? [x.mark] : [])));
+  for (const [mark, secs] of where) {
+    if (secs.size !== 1 || pinned.has(mark)) continue;
+    const section = [...secs][0]!;
+    const inPhoto = lines.filter((l) => l.section === section);
+    const at = inPhoto.findIndex((l) => l.mark === mark);
+    const lowerHalf = at >= inPhoto.length / 2;
+    const seam = (lowerHalf ? seams.find((x) => x.upper === section) : undefined) ?? seams.find((x) => x.lower === section) ?? seams.find((x) => x.upper === section);
+    if (seam && !seam.unread) seam.loneMarks = [...(seam.loneMarks ?? []), mark];
+  }
 }
 
 /**

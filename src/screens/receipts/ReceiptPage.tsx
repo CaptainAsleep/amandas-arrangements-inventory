@@ -686,7 +686,7 @@ function ReconcileSection({
                   ))}
                 </span>
               )}
-              {(i.kind === 'unread' || i.kind === 'gap') && (r.files?.length ?? 0) > 0 && (
+              {(i.kind === 'unread' || i.kind === 'gap' || i.kind === 'loneMark' || i.kind === 'markConflict') && (r.files?.length ?? 0) > 0 && (
                 <button className="link-button" onClick={onViewPhotos}>
                   View photos
                 </button>
@@ -754,6 +754,19 @@ function IssueText({ i, differenceCents: d }: { i: ReconcileIssue; differenceCen
       return (
         <span>
           Sections {i.upper} and {i.lower} don’t seem to overlap: a line between them may not have been photographed.
+        </span>
+      );
+    case 'loneMark':
+      return (
+        <span>
+          The margin mark “{i.mark}” was found in only one photo {seamLabel([i.upper, i.lower])}, so it couldn’t line them up. Check that it shows in
+          both photos.
+        </span>
+      );
+    case 'markConflict':
+      return (
+        <span>
+          The margin mark “{i.mark}” is in both photos {seamLabel([i.upper, i.lower])}, but the lines beside it don’t match. Check the photos there.
         </span>
       );
     case 'unknownAmounts':

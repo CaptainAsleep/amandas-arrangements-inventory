@@ -369,6 +369,10 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
               ? 'Long receipt? Photograph the next part too, overlapping the last photo a little. Go top to bottom.'
               : `${n} sections, top to bottom. Add more if any part is missing, overlapping each a little.`}
           </p>
+          <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
+            Tip: before each photo, write a number in the margin near the bottom of the frame (1, 2, 3…), so it shows in this photo and the next.
+            Keep it off the printed words and amounts, and press folds flat.
+          </p>
           {n < MAX_SECTIONS ? (
             <CaptureButton label="Add another section" onCaptured={(p) => addSection(p)} />
           ) : (
@@ -469,7 +473,7 @@ function NewReceiptSheet({ onClose }: { onClose: () => void }) {
 
 /** What a reading of several photos left to know: batches to retry, overlaps counted once or to check (brief §1–2). */
 export function ReadingNotes({ res, retrying, onRetry }: { res: BatchedReading; retrying: number | null; onRetry: (index: number) => void }) {
-  const { countedOnce, toReview } = joinNotes(res.join);
+  const { countedOnce, toReview, byMark, loneMarks, markConflicts } = joinNotes(res.join);
   return (
     <>
       {res.failed.map((f) => (
@@ -486,6 +490,23 @@ export function ReadingNotes({ res, retrying, onRetry }: { res: BatchedReading; 
         <span className="read-why">
           {countedOnce === 1 ? 'One line was' : `${countedOnce} lines were`} photographed twice where sections overlap and{' '}
           {countedOnce === 1 ? 'is' : 'are'} counted once. Both readings are kept on the receipt.
+        </span>
+      )}
+      {byMark > 0 && (
+        <span className="read-why">
+          {byMark === 1 ? 'One photo join was' : `${byMark} photo joins were`} lined up by your margin marks.
+        </span>
+      )}
+      {loneMarks.length > 0 && (
+        <span className="read-why">
+          {loneMarks.length === 1 ? `The margin mark “${loneMarks[0]}” was` : `The margin marks ${loneMarks.map((m) => `“${m}”`).join(', ')} were`} found in
+          only one photo. Check that each shows in both photos.
+        </span>
+      )}
+      {markConflicts.length > 0 && (
+        <span className="read-why">
+          {markConflicts.map((m) => `“${m}”`).join(', ')}: in both photos, but the lines beside {markConflicts.length === 1 ? 'it' : 'them'} don’t
+          match. Those photos were joined by their print instead.
         </span>
       )}
       {toReview > 0 && (

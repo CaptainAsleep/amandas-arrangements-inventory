@@ -52,7 +52,7 @@ export function ReadPageSheet({
       .filter(included)
       .sort((a, b) => a.seq - b.seq)
       .slice(-MAX_OVERLAP)
-      .map((l) => ({ id: l.id, line: l }));
+      .map((l) => ({ id: l.id, line: { ...l, mark: l.source?.mark ?? null } }));
     return { r, lines, pages, tail };
   });
   const offset = start.r.reading?.sections ?? Math.max(0, (start.r.files?.length ?? 0) - start.pages.length);

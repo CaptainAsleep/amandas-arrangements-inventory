@@ -33,6 +33,12 @@ export interface ReadLine {
   pos?: number | null;
   /** The line is cut off by the photo's top or bottom edge, so only part of it was readable. */
   cutOff?: 'top' | 'bottom' | null;
+  /**
+   * A number handwritten in the margin beside this line. Amanda numbers the
+   * receipt where one photo ends ("1", "2", ...), so the same number shows at
+   * the bottom of one photo and the top of the next: it pins where they overlap.
+   */
+  mark?: number | null;
 }
 
 export const EMPTY_READING: ReceiptReading = {
@@ -130,7 +136,9 @@ export function normalizeItems(v: unknown): ReadLine[] {
     const lineTotalCents = discount && total !== null && actual !== null && total === actual * purchaseQty ? null : total;
     const sec = typeof it.section === 'number' ? it.section : Number.parseInt(String(it.section ?? ''), 10);
     const edge = typeof it.cutOff === 'string' ? it.cutOff.toLowerCase() : '';
+    const mk = typeof it.mark === 'number' ? it.mark : Number.parseInt(String(it.mark ?? ''), 10);
     out.push({
+      ...(Number.isInteger(mk) && mk > 0 && mk < 100 ? { mark: mk } : {}),
       ...(Number.isInteger(sec) && sec > 0 && sec < 100 ? { section: sec } : {}),
       ...(edge === 'top' || edge === 'bottom' ? { cutOff: edge as 'top' | 'bottom' } : {}),
       itemNumber: text(it.itemNumber, 40) ?? '',

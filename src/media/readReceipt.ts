@@ -68,6 +68,10 @@ const schema = Schema.object({
             description: '"top" or "bottom" if the line is cut off by that edge of the photo, otherwise null',
             nullable: true,
           }),
+          mark: Schema.integer({
+            description: 'A number handwritten in the margin beside this item line, otherwise null',
+            nullable: true,
+          }),
         },
       }),
     }),
@@ -84,6 +88,14 @@ If a receipt prints only a department code and department name for an item, use 
 Use null for anything you can't read clearly rather than guessing. Dates must be YYYY-MM-DD.`;
 
 /**
+ * Numbered margin marks: Amanda writes "1", "2", ... in the margin (often with
+ * a short line) where one photo ends, so the same number shows in both photos.
+ */
+const MARKS = `Some receipts have small numbers handwritten in the margin, often next to a short pen line, to show where the photos overlap.
+If a handwritten number is beside an item line, or beside the discount lines printed under it, set mark to that number on that item line, in EVERY photo where it appears. If it sits between two items, put it on the item above.
+A handwritten number is never an item, price, quantity or item number; set mark to null on lines without one.`;
+
+/**
  * Instructions for one reading; exported for tests. Photos of a long receipt
  * are read photo by photo WITHOUT removing repeats: the app joins neighboring
  * photos itself, where it can tell a line photographed twice from an item
@@ -94,8 +106,10 @@ export function promptFor(parts: number, mode: 'receipt' | 'page', isPdf: boolea
     parts > 1
       ? `Go photo by photo, in the order given. For each photo, list every item line visible in it, top to bottom, and set section to that photo's number (1 to ${parts}).
 Neighboring photos overlap, so a line can appear at the bottom of one photo and the top of the next. List it under EACH photo it appears in. Do not remove repeats and do not merge photos; repeats are joined later.
-If a line is cut off by the top or bottom edge of a photo, still list whatever is readable and set cutOff to "top" or "bottom".`
-      : 'Set section to 1 for every line. If a line is cut off by the top or bottom edge of the photo, list whatever is readable and set cutOff to "top" or "bottom".';
+If a line is cut off by the top or bottom edge of a photo, still list whatever is readable and set cutOff to "top" or "bottom".
+${MARKS}`
+      : `Set section to 1 for every line. If a line is cut off by the top or bottom edge of the photo, list whatever is readable and set cutOff to "top" or "bottom".
+${MARKS}`;
   if (mode === 'page') {
     return `${parts > 1 ? `These ${parts} photos are more sections` : 'This is another section'} of a store receipt whose earlier part was already read.
 Return the item lines, plus the subtotal, tax and total if they appear here; leave store, location and date null unless printed here.

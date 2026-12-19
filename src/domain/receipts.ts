@@ -50,6 +50,8 @@ export interface LineSource {
   /** The receipt page (files[].id) it was read from. */
   fileId: string | null;
   cutOff?: 'top' | 'bottom' | null;
+  /** Number handwritten in the margin beside this line, used to line photos up. */
+  mark?: number | null;
 }
 
 /**
