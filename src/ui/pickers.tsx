@@ -1,23 +1,89 @@
 import { useState } from 'react';
-import { createStaging, createTote } from '../data/ops';
+import { addPlace, createStaging, createTote } from '../data/ops';
 import { useAuth } from '../lib/auth';
 import { useInventory } from '../data/InventoryProvider';
 import { arrangementWhere, locationName, placePath } from '../data/model';
 import { ArrangementSheet } from '../screens/arrangements/ArrangementSheet';
 
-/** All storage places as readable paths, deepest last. */
+/**
+ * All storage places as readable paths, deepest last. Editors can make a new
+ * place right here (Michael, Dec 20: the list was empty until places were set
+ * up in Settings, so a tote couldn't be given a place at all). A new place is
+ * top level, or inside the place currently chosen; deeper nesting is in
+ * Settings › Storage places.
+ */
 export function PlaceSelect({ value, onChange, id, emptyLabel = 'Not assigned yet' }: { value: string | null; onChange: (id: string | null) => void; id?: string; emptyLabel?: string }) {
-  const { places, placeById } = useInventory();
+  const { db, places, placeById } = useInventory();
+  const { canEdit } = useAuth();
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState('');
+  const [inside, setInside] = useState(false);
+  const [busy, setBusy] = useState(false);
   const options = places.map((p) => ({ id: p.id, label: placePath(placeById, p.id) })).sort((a, b) => a.label.localeCompare(b.label));
+  const parent = value && placeById.get(value) ? value : null;
+
+  async function make() {
+    if (!db || !name.trim()) return;
+    setBusy(true);
+    try {
+      const parentId = inside ? parent : null;
+      const sort = places.filter((p) => p.parentId === parentId).length;
+      const newId = await addPlace(db, name.trim(), parentId, sort);
+      onChange(newId);
+      setNaming(false);
+      setName('');
+      setInside(false);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <select id={id} value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}>
-      <option value="">{emptyLabel}</option>
-      {options.map((o) => (
-        <option key={o.id} value={o.id}>
-          {o.label}
-        </option>
-      ))}
-    </select>
+    <>
+      <select
+        id={id}
+        value={value ?? ''}
+        disabled={busy}
+        onChange={(e) => {
+          if (e.target.value === '__place') return setNaming(true);
+          onChange(e.target.value || null);
+        }}
+      >
+        <option value="">{emptyLabel}</option>
+        {options.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.label}
+          </option>
+        ))}
+        {canEdit && db && <option value="__place">+ New place…</option>}
+      </select>
+      {naming && (
+        <>
+          <div className="inline-create">
+            <input
+              type="text"
+              value={name}
+              autoFocus
+              placeholder="e.g. Garage, Storage unit"
+              aria-label="New place name"
+              onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), void make())}
+            />
+            <button type="button" className="btn btn--small" disabled={busy || !name.trim()} onClick={() => void make()}>
+              Add place
+            </button>
+            <button type="button" className="btn btn--small btn--quiet" onClick={() => setNaming(false)}>
+              Cancel
+            </button>
+          </div>
+          {parent && (
+            <label className="check">
+              <input type="checkbox" checked={inside} onChange={(e) => setInside(e.target.checked)} /> Inside {placePath(placeById, parent)} (like a shelf)
+            </label>
+          )}
+        </>
+      )}
+    </>
   );
 }
 

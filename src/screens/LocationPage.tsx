@@ -296,7 +296,7 @@ function EditLocationSheet({ loc, onClose }: { loc: Location; onClose: () => voi
       </Field>
       {isTote && (
         <>
-          <Field label="Where it is" hint="Can be set after packing. Moving the tote moves everything in it.">
+          <Field label="Where it is" hint="Garage, storage unit, a shelf. Set or change it any time; moving the tote moves everything in it.">
             <PlaceSelect value={placeId} onChange={setPlaceId} />
           </Field>
           <ChipPicker
