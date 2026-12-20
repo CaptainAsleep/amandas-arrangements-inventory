@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { collection, getDocs, query, where as whereField } from 'firebase/firestore';
 import { useInventory } from '../data/InventoryProvider';
-import { locationName, type Product } from '../data/model';
+import { locationName, provenanceLines, wherePieces, type HoldingRow, type Product } from '../data/model';
 import { noteToteChange, updateProduct } from '../data/ops';
-import { addStock, createProduct, newOpId, type AcquisitionInput } from '../domain/stock';
-import { STATUSES, STATUS_LABELS, type AcquisitionSource, type Status } from '../domain/types';
+import { addStock, createProduct, newOpId, transfer, type AcquisitionInput } from '../domain/stock';
+import { STATUSES, STATUS_LABELS, type Acquisition, type AcquisitionSource, type Status } from '../domain/types';
 import { useActor } from '../lib/auth';
 import { CaptureButton } from '../media/CaptureButton';
 import { StoredImage } from '../media/StoredImage';
@@ -37,7 +38,7 @@ type CostChoice = 'unknown' | 'zero' | 'paid';
  * With `product`, it starts at the count for that item.
  */
 export function AddItemSheet({ locationId, product, onClose }: { locationId?: string; product?: Product; onClose: () => void }) {
-  const { db, products, locationById } = useInventory();
+  const { db, products, holdings, locationById, placeById } = useInventory();
   const actor = useActor();
   const { queue } = useUploads();
   const fixed = !!locationId;
@@ -60,6 +61,12 @@ export function AddItemSheet({ locationId, product, onClose }: { locationId?: st
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
+  // Picking an item she already owns moves those pieces here (Michael, Dec 20):
+  // their receipt, price and date stay with them and nothing is counted twice.
+  // "Extra pieces" switches back to recording new, uncounted stock.
+  const [extra, setExtra] = useState(!!product && !locationId); // "Add pieces" on an item page means new pieces
+  const [fromId, setFromId] = useState('');
+  const [lots, setLots] = useState<Acquisition[] | null>(null);
 
   const matches = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -68,6 +75,39 @@ export function AddItemSheet({ locationId, product, onClose }: { locationId?: st
       .sort((a, b) => a.name.localeCompare(b.name))
       .slice(0, 60);
   }, [products, search]);
+
+  const elsewhere: HoldingRow[] = useMemo(
+    () => (existing ? holdings.filter((h) => h.productId === existing.id && h.locationId !== where && h.qty > 0).sort((a, b) => b.qty - a.qty) : []),
+    [existing, holdings, where],
+  );
+  const moving = !!existing && elsewhere.length > 0 && !extra;
+  const from = elsewhere.find((h) => h.id === fromId) ?? elsewhere[0];
+
+  function chooseFrom(h: HoldingRow | undefined) {
+    if (!h) return;
+    setFromId(h.id);
+    setQty(h.qty);
+    setStatus(h.status);
+  }
+
+  // Default to the biggest pile, all of it: she's usually packing the lot.
+  useEffect(() => {
+    if (moving && !elsewhere.some((h) => h.id === fromId)) chooseFrom(elsewhere[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moving, elsewhere]);
+
+  // What the pieces already carry (receipt, price), shown so she knows it isn't asked again.
+  useEffect(() => {
+    setLots(null);
+    if (!db || !existing) return;
+    let live = true;
+    getDocs(query(collection(db, 'acquisitions'), whereField('productId', '==', existing.id)))
+      .then((snap) => live && setLots(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Acquisition)))
+      .catch(() => live && setLots([]));
+    return () => {
+      live = false;
+    };
+  }, [db, existing]);
 
   const isArrangement = existing ? existing.kind === 'arrangement' : draft.categoryId === 'finished-arrangements';
   const unique = existing ? existing.tracking === 'unique' : isArrangement;
@@ -88,6 +128,8 @@ export function AddItemSheet({ locationId, product, onClose }: { locationId?: st
     setValueKind('unknown');
     setEstimate('');
     setError(null);
+    setExtra(false);
+    setFromId('');
   }
 
   async function save() {
@@ -96,6 +138,25 @@ export function AddItemSheet({ locationId, product, onClose }: { locationId?: st
     setError(null);
     try {
       if (!where) throw new Error('Choose where the pieces are: a tote or staging area.');
+      if (moving && existing && from) {
+        if (qty > from.qty) throw new Error(`Only ${from.qty} there to move.`);
+        await transfer(db, actor, {
+          productId: existing.id,
+          qty,
+          from: { locationId: from.locationId, status: from.status },
+          to: { locationId: where, status },
+        });
+        await noteToteChange(db, where, { added: true });
+        await noteToteChange(db, from.locationId);
+        if (product) {
+          onClose();
+          return;
+        }
+        const fromName = wherePieces(from.locationId, locationById, placeById).name;
+        setSaved(`${qty} × ${existing.name} moved from ${fromName}${!fixed && here ? ` to ${locationName(here)}` : ''}.`);
+        reset();
+        return;
+      }
       let productId = existing?.id;
       if (!productId) {
         if (!draft.name.trim()) throw new Error('Give it a name.');
@@ -161,7 +222,7 @@ export function AddItemSheet({ locationId, product, onClose }: { locationId?: st
           {product ? 'Cancel' : 'Back'}
         </button>
         <button className="btn" disabled={busy} onClick={() => void save()}>
-          {busy ? 'Saving…' : `Record ${unique ? 1 : qty}`}
+          {busy ? 'Saving…' : moving ? `Move ${qty} here` : `Record ${unique ? 1 : qty}`}
         </button>
       </>
     );
@@ -236,7 +297,34 @@ export function AddItemSheet({ locationId, product, onClose }: { locationId?: st
               <LocationSelect value={where} onChange={setWhere} allowCreate />
             </Field>
           )}
-          {!unique && (
+          {moving && from && (
+            <>
+              <Field label="Taking them from" hint={`${from.qty} there now.`}>
+                <select value={from.id} onChange={(e) => chooseFrom(elsewhere.find((h) => h.id === e.target.value))}>
+                  {elsewhere.map((h) => {
+                    const w = wherePieces(h.locationId, locationById, placeById);
+                    return (
+                      <option key={h.id} value={h.id}>
+                        {w.name}
+                        {w.detail ? ` (${w.detail})` : ''} · {h.qty} {STATUS_LABELS[h.status].toLowerCase()}
+                      </option>
+                    );
+                  })}
+                </select>
+              </Field>
+              {!unique && (
+                <Field label="How many to move here">
+                  <QtyStepper value={qty} onChange={(n) => setQty(Math.min(Math.max(n, 1), from.qty))} />
+                </Field>
+              )}
+              <p className="muted" style={{ margin: 0 }}>
+                {lots?.length
+                  ? `Already counted: ${provenanceLines(lots).join(' · ')}. That stays with them; nothing new is added.`
+                  : 'Already counted. Where they came from and what they cost stay with them.'}
+              </p>
+            </>
+          )}
+          {!moving && !unique && (
             <Field label={fixed ? 'How many here' : 'How many'} hint="Count usable pieces: two 50-packs are 100 ornaments; an intact bouquet is 1.">
               <QtyStepper value={qty} onChange={setQty} />
             </Field>
@@ -251,35 +339,44 @@ export function AddItemSheet({ locationId, product, onClose }: { locationId?: st
               ))}
             </div>
           </fieldset>
-          <Field label="Where they came from" hint={SOURCES.find((s) => s.id === source)?.hint}>
-            <select value={source} onChange={(e) => setSource(e.target.value as AcquisitionSource)}>
-              {SOURCES.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <fieldset className="chips">
-            <legend>
-              Cost <span className="muted">(optional)</span>
-            </legend>
-            <div className="chips__list">
-              {(['unknown', 'zero', 'paid'] as CostChoice[]).map((c) => (
-                <button key={c} type="button" className={`chip ${cost === c ? 'chip--on' : ''}`} aria-pressed={cost === c} onClick={() => setCost(c)}>
-                  {{ unknown: 'Unknown', zero: 'No cost', paid: 'Price paid' }[c]}
-                </button>
-              ))}
-            </div>
-          </fieldset>
-          {cost === 'paid' && (
-            <Field label="Price paid per piece ($)" hint="Leave blank if you don’t know it. It stays unknown, not $0.">
-              <input type="number" inputMode="decimal" step="0.01" min="0" value={paid} onChange={(e) => setPaid(e.target.value)} />
-            </Field>
+          {existing && elsewhere.length > 0 && (
+            <label className="check">
+              <input type="checkbox" checked={extra} onChange={(e) => setExtra(e.target.checked)} /> These are extra pieces I haven’t recorded yet
+            </label>
           )}
-          <Field label="Date acquired (optional)">
-            <input type="date" value={acquiredOn} onChange={(e) => setAcquiredOn(e.target.value)} />
-          </Field>
+          {!moving && (
+            <>
+              <Field label="Where they came from" hint={SOURCES.find((s) => s.id === source)?.hint}>
+                <select value={source} onChange={(e) => setSource(e.target.value as AcquisitionSource)}>
+                  {SOURCES.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <fieldset className="chips">
+                <legend>
+                  Cost <span className="muted">(optional)</span>
+                </legend>
+                <div className="chips__list">
+                  {(['unknown', 'zero', 'paid'] as CostChoice[]).map((c) => (
+                    <button key={c} type="button" className={`chip ${cost === c ? 'chip--on' : ''}`} aria-pressed={cost === c} onClick={() => setCost(c)}>
+                      {{ unknown: 'Unknown', zero: 'No cost', paid: 'Price paid' }[c]}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+              {cost === 'paid' && (
+                <Field label="Price paid per piece ($)" hint="Leave blank if you don’t know it. It stays unknown, not $0.">
+                  <input type="number" inputMode="decimal" step="0.01" min="0" value={paid} onChange={(e) => setPaid(e.target.value)} />
+                </Field>
+              )}
+              <Field label="Date acquired (optional)">
+                <input type="date" value={acquiredOn} onChange={(e) => setAcquiredOn(e.target.value)} />
+              </Field>
+            </>
+          )}
           {!existing && isArrangement && (
             <>
               <fieldset className="chips">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergedFieldValue, missingForComplete, nextToteCode, photoReminderReason, placeDescendants, placePath } from '../src/data/model';
+import { mergedFieldValue, missingForComplete, nextToteCode, normalizeToteCode, photoReminderReason, placeDescendants, placePath, provenanceLines, toteCodeProblem } from '../src/data/model';
 
 describe('places', () => {
   const places = [
@@ -55,5 +55,38 @@ describe('merging word-list terms (clarification 4)', () => {
   });
   it('leaves records that never used the term', () => {
     expect(mergedFieldValue({ colors: ['red'] }, 'colors', 'yellow', 'gold')).toEqual([]);
+  });
+});
+
+describe('renaming a tote (Dec 20)', () => {
+  const locs = [
+    { id: 'tote-001', kind: 'tote' as const, code: '001' },
+    { id: 'tote-002', kind: 'tote' as const, code: '002' },
+  ];
+  it('accepts her own code, upper-cased', () => {
+    expect(normalizeToteCode(' cw01 ')).toBe('CW01');
+    expect(normalizeToteCode('Tote CW01')).toBe('CW01');
+    expect(toteCodeProblem('CW01', locs, 'tote-002')).toBeNull();
+  });
+  it('refuses a name another tote has, odd characters, or blank', () => {
+    expect(toteCodeProblem('001', locs, 'tote-002')).toMatch(/already/);
+    expect(toteCodeProblem('CW/01', locs, 'tote-002')).toMatch(/letters/);
+    expect(toteCodeProblem('', locs, 'tote-002')).toMatch(/name/);
+  });
+  it('keeps numbering past custom names', () => {
+    expect(nextToteCode([...locs, { kind: 'tote', code: 'CW01' }])).toBe('003');
+  });
+});
+
+describe('what already-owned pieces carry', () => {
+  it('sums lots by source and price', () => {
+    expect(
+      provenanceLines([
+        { units: 6, source: 'receipt', cost: { state: 'documented', unitCents: 249 } },
+        { units: 4, source: 'receipt', cost: { state: 'documented', unitCents: 249 } },
+        { units: 2, source: 'gift', cost: { state: 'zero' } },
+        { units: 0, source: 'unknown', cost: { state: 'unknown' } },
+      ]),
+    ).toEqual(['10 from receipts at $2.49 each', '2 gifts, no cost']);
   });
 });

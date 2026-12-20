@@ -3,7 +3,7 @@
  * (unit-tested in tests/model.test.ts).
  */
 import type { StoredPhoto } from '../media/queue';
-import type { Status } from '../domain/types';
+import type { Acquisition, AcquisitionSource, Status } from '../domain/types';
 import type { ArrangementWithin } from '../domain/stock';
 import type { Vocab, VocabListKey } from '../domain/vocab';
 import { ALL_FIELDS, type Attrs } from '../domain/classification';
@@ -135,6 +135,48 @@ export function nextToteCode(locations: Pick<Location, 'kind' | 'code'>[]): stri
     .filter(Number.isFinite)
     .reduce((m, n) => Math.max(m, n), 0);
   return String(max + 1).padStart(3, '0');
+}
+
+/**
+ * A tote's name can be her own code instead of the next number (Michael,
+ * Dec 20: "CW01", not "002"). Letters, digits and dashes, upper-cased, up to
+ * 12 characters. It is the tote's address (/totes/CW01), so it must be unique.
+ */
+export function normalizeToteCode(raw: string): string {
+  return raw.trim().toUpperCase().replace(/^TOTE\s+/, '').replace(/\s+/g, '-');
+}
+
+export function toteCodeProblem(code: string, locations: Pick<Location, 'id' | 'kind' | 'code'>[], selfId: string): string | null {
+  if (!code) return 'Give the tote a name or number.';
+  if (code.length > 12) return 'Keep it to 12 characters or fewer.';
+  if (!/^[A-Z0-9][A-Z0-9-]*$/.test(code)) return 'Use letters, numbers and dashes only.';
+  if (locations.some((l) => l.kind === 'tote' && l.id !== selfId && l.code.toUpperCase() === code)) return `There’s already a Tote ${code}.`;
+  return null;
+}
+
+const SOURCE_WORDS: Record<AcquisitionSource, string> = {
+  receipt: 'from receipts',
+  unknown: 'source not set',
+  oldStock: 'old stock',
+  gift: 'gifts',
+  yardSale: 'yard sale or thrift',
+  handmade: 'handmade',
+};
+
+/** "10 from receipts at $2.49 each" · "3 gifts". Purchase lots summed by source and price. */
+export function provenanceLines(lots: Pick<Acquisition, 'units' | 'source' | 'cost'>[]): string[] {
+  const groups = new Map<string, { n: number; source: AcquisitionSource; cents: number | null }>();
+  for (const l of lots) {
+    if (l.units <= 0) continue;
+    const cents = l.cost.state === 'documented' ? (l.cost.unitCents ?? null) : l.cost.state === 'zero' ? 0 : null;
+    const key = `${l.source}|${cents}`;
+    const g = groups.get(key) ?? { n: 0, source: l.source, cents };
+    g.n += l.units;
+    groups.set(key, g);
+  }
+  return [...groups.values()]
+    .sort((a, b) => b.n - a.n)
+    .map((g) => `${g.n} ${SOURCE_WORDS[g.source]}${g.cents === null ? '' : g.cents === 0 ? ', no cost' : ` at $${(g.cents / 100).toFixed(2)} each`}`);
 }
 
 export function locationName(l: Pick<Location, 'kind' | 'code' | 'label'>): string {

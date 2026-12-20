@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useInventory } from '../data/InventoryProvider';
-import { fullnessLabel, locationName, photoReminderReason, placePath, summarizeArrangement, type Location } from '../data/model';
+import { fullnessLabel, locationName, normalizeToteCode, photoReminderReason, placePath, summarizeArrangement, toteCodeProblem, type Location } from '../data/model';
 import { StoredImage } from '../media/StoredImage';
 import { closeTote, openTote } from '../data/openTotes';
 import { confirmTotePhoto, setFullness, updateLocation } from '../data/ops';
@@ -227,20 +227,32 @@ function OpenTray({ current, ids }: { current: string; ids: string[] }) {
 }
 
 function EditLocationSheet({ loc, onClose }: { loc: Location; onClose: () => void }) {
-  const { db, vocab } = useInventory();
+  const { db, vocab, locations } = useInventory();
+  const navigate = useNavigate();
+  const [code, setCode] = useState(loc.code);
   const [label, setLabel] = useState(loc.label);
   const [description, setDescription] = useState(loc.description);
   const [placeId, setPlaceId] = useState(loc.placeId);
   const [packingGroupId, setPackingGroupId] = useState(loc.packingGroupId);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const isTote = loc.kind === 'tote';
   async function save() {
     if (!db) return;
+    // Renaming a tote (Michael, Dec 20): "Tote 002" → "Tote CW01". Its contents and history don't move.
+    const newCode = isTote ? normalizeToteCode(code) : loc.code;
+    if (newCode !== loc.code) {
+      const problem = toteCodeProblem(newCode, locations, loc.id);
+      if (problem) return setError(problem);
+    }
+    // A label that only repeats the new name ("Tote CW01 · CW01") is dropped.
+    const newLabel = isTote && label.trim().toUpperCase() === newCode ? '' : label.trim();
     setBusy(true);
-    await updateLocation(db, loc.id, { label: label.trim(), description: description.trim(), placeId, packingGroupId });
+    await updateLocation(db, loc.id, { code: newCode, label: newLabel, description: description.trim(), placeId, packingGroupId });
     setBusy(false);
     onClose();
+    if (newCode !== loc.code) navigate(`/totes/${newCode}`, { replace: true });
   }
-  const isTote = loc.kind === 'tote';
   return (
     <Sheet
       title={isTote ? `Tote ${loc.code}` : 'Staging area'}
@@ -257,6 +269,25 @@ function EditLocationSheet({ loc, onClose }: { loc: Location; onClose: () => voi
         </>
       }
     >
+      {isTote && (
+        <Field label="Tote name or number" hint="Your own code, like CW01, or the number it was given. It shows as “Tote CW01”.">
+          <input
+            type="text"
+            value={code}
+            autoCapitalize="characters"
+            placeholder="e.g. CW01"
+            onChange={(e) => {
+              setCode(e.target.value);
+              setError(null);
+            }}
+          />
+        </Field>
+      )}
+      {error && (
+        <p role="alert" className="form-error">
+          {error}
+        </p>
+      )}
       <Field label={isTote ? 'Short label (optional)' : 'Name'}>
         <input type="text" value={label} onChange={(e) => setLabel(e.target.value)} placeholder={isTote ? 'e.g. Gold & ivory florals' : 'e.g. Sorting table'} />
       </Field>
