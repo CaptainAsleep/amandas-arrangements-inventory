@@ -9,6 +9,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  runTransaction,
   getDocs,
   increment,
   query,
@@ -117,10 +118,30 @@ export async function removePlace(db: Firestore, id: string, places: Place[], lo
 
 // ---------- totes and staging ----------
 
+/**
+ * A new, empty tote. Never writes over an existing record (Dec 20: a tote
+ * renamed CW01 kept id tote-002, the next "002" landed on it and wiped it):
+ * the number skips any code or id in use, and the write happens only if the
+ * record doesn't exist yet, checked in the same transaction.
+ */
 export async function createTote(db: Firestore, existing: Location[], fields: Partial<Location> = {}): Promise<Location> {
-  const code = nextToteCode(existing);
-  const id = `tote-${code}`;
-  const tote: Omit<Location, 'id'> = {
+  let code = nextToteCode(existing);
+  const codes = new Set(existing.filter((l) => l.kind === 'tote').map((l) => l.code.toUpperCase()));
+  for (let tries = 0; tries < 50; tries++) {
+    const ref = doc(db, 'locations', `tote-${code}`);
+    const made = !codes.has(code) && (await runTransaction(db, async (tx) => {
+      if ((await tx.get(ref)).exists()) return false;
+      tx.set(ref, { ...toteFields(code, fields), createdAt: serverTimestamp() });
+      return true;
+    }));
+    if (made) return { ...toteFields(code, fields), id: ref.id };
+    code = String(Number.parseInt(code, 10) + 1).padStart(3, '0');
+  }
+  throw new Error('Couldn’t find a free tote number. Try again.');
+}
+
+function toteFields(code: string, fields: Partial<Location>): Omit<Location, 'id'> {
+  return {
     kind: 'tote',
     code,
     label: '',
@@ -133,8 +154,6 @@ export async function createTote(db: Firestore, existing: Location[], fields: Pa
     photoFullness: null,
     ...fields,
   };
-  await setDoc(doc(db, 'locations', id), { ...tote, createdAt: serverTimestamp() });
-  return { ...tote, id };
 }
 
 export async function createStaging(db: Firestore, label: string): Promise<string> {

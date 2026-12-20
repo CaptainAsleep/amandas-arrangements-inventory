@@ -90,3 +90,9 @@ describe('what already-owned pieces carry', () => {
     ).toEqual(['10 from receipts at $2.49 each', '2 gifts, no cost']);
   });
 });
+
+describe('tote numbers after a rename', () => {
+  it('counts the number in a renamed tote’s id', () => {
+    expect(nextToteCode([{ kind: 'tote', code: '001', id: 'tote-001' }, { kind: 'tote', code: 'CW01', id: 'tote-002' }])).toBe('003');
+  });
+});

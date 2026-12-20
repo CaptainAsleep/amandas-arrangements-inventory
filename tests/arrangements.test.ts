@@ -170,3 +170,21 @@ describe('arrangements (Amanda, Dec 16)', () => {
     await assertFails(moveArrangement(viewer, { email: VIEWER }, { arrangementId: a, from: { kind: 'home' }, to: { kind: 'location', id: 'tote-001' } }));
   });
 });
+
+describe('new totes never overwrite a renamed one (Dec 20)', () => {
+  it('skips the number a renamed tote still holds, even with a stale list', async () => {
+    const t1 = await createTote(db, []);
+    const t2 = await createTote(db, [{ ...t1 }]);
+    expect(t2.id).toBe('tote-002');
+    await setDoc(doc(db, 'locations', t2.id), { code: 'CW01', label: 'Christmas wreaths' }, { merge: true });
+    const renamed = { ...t2, code: 'CW01' };
+    const t3 = await createTote(db, [t1, renamed]);
+    expect(t3.id).toBe('tote-003');
+    // A list that doesn't know about the rename at all still can't clobber it.
+    const t4 = await createTote(db, [t1]);
+    expect(t4.id).not.toBe('tote-002');
+    const kept = await getDoc(doc(db, 'locations', 'tote-002'));
+    expect(kept.get('code')).toBe('CW01');
+    expect(kept.get('label')).toBe('Christmas wreaths');
+  });
+});

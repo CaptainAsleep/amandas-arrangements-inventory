@@ -128,10 +128,12 @@ export function placeDescendants(places: Place[], id: string): Set<string> {
 // ---------- totes ----------
 
 /** Next sequential tote number: "001", "002", … (Amanda, answer 5). */
-export function nextToteCode(locations: Pick<Location, 'kind' | 'code'>[]): string {
+export function nextToteCode(locations: (Pick<Location, 'kind' | 'code'> & { id?: string })[]): string {
+  // A renamed tote keeps its record id (tote-002 renamed CW01, Dec 20), so
+  // numbers already used by ids count too: the next tote must never reuse one.
   const max = locations
     .filter((l) => l.kind === 'tote')
-    .map((l) => Number.parseInt(l.code, 10))
+    .flatMap((l) => [Number.parseInt(l.code, 10), Number.parseInt(/^tote-(\d+)$/.exec(l.id ?? '')?.[1] ?? '', 10)])
     .filter(Number.isFinite)
     .reduce((m, n) => Math.max(m, n), 0);
   return String(max + 1).padStart(3, '0');

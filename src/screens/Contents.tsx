@@ -44,7 +44,8 @@ export function Contents({ locationId, onAdd, emptyText = 'Nothing recorded here
               </Link>
               <div>
                 {h.status !== 'available' && <span className="tag tag--status">{STATUS_LABELS[h.status]}</span>}
-                {missingForComplete(p!).length > 0 && <span className="tag tag--draft">Draft</span>}
+                {/* Says what the item still needs, not just "Draft" (Michael, Dec 20): it's the item's details, not the tote. */}
+                {missingForComplete(p!).length > 0 && <span className="tag tag--draft">Needs {missingForComplete(p!).join(', ')}</span>}
               </div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
