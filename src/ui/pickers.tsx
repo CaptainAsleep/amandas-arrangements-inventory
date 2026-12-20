@@ -43,24 +43,13 @@ export function PlaceSelect({ value, onChange, id, emptyLabel = 'Not assigned ye
         }}
       >
         <option value="">{emptyLabel}</option>
-        {!!staging.length && (
-          <optgroup label="Places">
-            {staging.map((l) => (
-              <option key={l.id} value={l.id}>
-                {locationName(l)}
-              </option>
-            ))}
-          </optgroup>
-        )}
-        {!!options.length && (
-          <optgroup label="Storage places">
-            {options.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.label}
-              </option>
-            ))}
-          </optgroup>
-        )}
+        {[...staging.map((l) => ({ id: l.id, label: locationName(l) })), ...options]
+          .sort((x, y) => x.label.localeCompare(y.label))
+          .map((o) => (
+            <option key={o.id} value={o.id}>
+              {o.label}
+            </option>
+          ))}
         {canEdit && db && <option value="__place">+ New place…</option>}
       </select>
       {naming && (
