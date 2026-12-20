@@ -347,6 +347,9 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
             {lines.map((l) => {
               const t = taskOfLine(l.id);
               const st = l.excluded ? 'resolved' : lineState(l);
+              // The names she gave lead here too, not just the printed "CHRISTMAS" (Michael, Dec 20).
+              const ids = [...new Set([...(l.productIds ?? []), ...(l.productId ? [l.productId] : [])])];
+              const linked = ids.map((id) => productById.get(id)).filter((p) => p !== undefined);
               return (
                 <li
                   key={l.id}
@@ -364,9 +367,13 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
                     disabled={!canEdit && !l.overlap}
                   >
                     <span className="row__title">
-                      <span className="muted">{l.seq}.</span> {l.description || 'Line'}
+                      {linked[0]?.photo?.thumb && <StoredImage path={linked[0].photo.thumb} alt="" className="line__thumb" />}
+                      <span className="muted">{l.seq}.</span> {linked.length ? linked[0]!.name : l.description || 'Line'}
+                      {linked.length > 1 ? <span className="muted"> + {linked.length - 1} more</span> : null}
                     </span>
                     <span className="card__meta">
+                      {linked.length ? <span className="line__printed">{l.description}</span> : null}
+                      {linked.length ? ' · ' : ''}
                       {l.itemNumber ? `#${l.itemNumber} · ` : ''}
                       {l.purchaseQty} × {formatMoney(l.actualPriceCents)}
                       {l.regularPriceCents ? ` (reg. ${formatMoney(l.regularPriceCents)})` : ''} = {formatMoney(lineTotal(l))}
