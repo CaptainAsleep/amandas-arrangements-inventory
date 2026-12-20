@@ -13,14 +13,16 @@ import { ArrangementSheet } from '../screens/arrangements/ArrangementSheet';
  * Settings › Storage places.
  */
 export function PlaceSelect({ value, onChange, id, emptyLabel = 'Not assigned yet' }: { value: string | null; onChange: (id: string | null) => void; id?: string; emptyLabel?: string }) {
-  const { db, places, placeById } = useInventory();
+  const { db, places, placeById, locations } = useInventory();
   const { canEdit } = useAuth();
+  // The garage, big room and other staging areas are places a tote can be too.
+  const staging = locations.filter((l) => l.kind === 'staging' && l.status === 'active').sort((a, b) => a.label.localeCompare(b.label));
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
   const [inside, setInside] = useState(false);
   const [busy, setBusy] = useState(false);
   const options = places.map((p) => ({ id: p.id, label: placePath(placeById, p.id) })).sort((a, b) => a.label.localeCompare(b.label));
-  const parent = value && placeById.get(value) ? value : null;
+  const parent = value && places.some((p) => p.id === value) ? value : null;
 
   async function make() {
     if (!db || !name.trim()) return;
@@ -50,11 +52,24 @@ export function PlaceSelect({ value, onChange, id, emptyLabel = 'Not assigned ye
         }}
       >
         <option value="">{emptyLabel}</option>
-        {options.map((o) => (
-          <option key={o.id} value={o.id}>
-            {o.label}
-          </option>
-        ))}
+        {!!staging.length && (
+          <optgroup label="Staging areas">
+            {staging.map((l) => (
+              <option key={l.id} value={l.id}>
+                {locationName(l)}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        {!!options.length && (
+          <optgroup label="Storage places">
+            {options.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.label}
+              </option>
+            ))}
+          </optgroup>
+        )}
         {canEdit && db && <option value="__place">+ New place…</option>}
       </select>
       {naming && (

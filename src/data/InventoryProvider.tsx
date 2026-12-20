@@ -100,7 +100,12 @@ export function InventoryProvider({ children }: { children: ReactNode }) {
       locations: locs,
       locationById: new Map(locs.map((l) => [l.id, l])),
       places: [...places.rows].sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name)),
-      placeById: new Map(places.rows.map((p) => [p.id, p])),
+      // A tote can sit in a staging area like the garage (Michael, Dec 20), so
+      // those resolve as places too, by their own id, wherever a path is shown.
+      placeById: new Map([
+        ...locs.filter((l) => l.kind === 'staging' && l.status === 'active').map((l) => [l.id, { id: l.id, name: l.label || 'Staging area', parentId: null, sort: 0 }] as const),
+        ...places.rows.map((p) => [p.id, p] as const),
+      ]),
       reserves: reserves.rows,
       vocab,
     };
