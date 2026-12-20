@@ -410,6 +410,7 @@ export function TaskSheet({
   return (
     <Sheet title={title} open onClose={onClose}>
       <Printed task={task} />
+      <LinkedItems ids={task.productIds} />
       {actor && db && single && (
         <div className="line-fix">
           <span className="muted">Wrong count or price on the receipt?</span>
@@ -504,6 +505,31 @@ export function TaskSheet({
       )}
       {error && <p className="form-error">{error}</p>}
     </Sheet>
+  );
+}
+
+/**
+ * The items this line was put with, photo first (Michael, Dec 20): checking a
+ * cataloged receipt means seeing that the pinecone pick on the line is the
+ * pinecone pick in the photo, without going off to the item and back.
+ */
+function LinkedItems({ ids }: { ids: string[] }) {
+  const { productById } = useInventory();
+  const items = ids.map((id) => productById.get(id)).filter((p): p is Product => Boolean(p));
+  if (!items.length) return null;
+  return (
+    <div className="linked-items">
+      <span className="printed__label">{items.length === 1 ? 'Put with this item' : `Put with ${items.length} items`}</span>
+      {items.map((p) => (
+        <div key={p.id} className="linked-item">
+          <StoredImage path={p.photo?.preview ?? p.photo?.thumb} alt={p.name} className="linked-item__photo" />
+          <span className="linked-item__name">{p.name}</span>
+          <span className="muted linked-item__meta">
+            {p.ownedQty} owned{p.photo ? '' : ' · no photo yet'}
+          </span>
+        </div>
+      ))}
+    </div>
   );
 }
 

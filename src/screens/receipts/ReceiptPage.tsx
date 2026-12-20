@@ -319,6 +319,7 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
                   key={t.id}
                   task={t}
                   productName={t.productIds.length ? productById.get(t.productIds[0]!)?.name : undefined}
+                  productThumb={t.productIds.length ? productById.get(t.productIds[0]!)?.photo?.thumb : undefined}
                   canOpen={canEdit || t.productIds.length > 0}
                   selecting={selecting}
                   eligible={canCombine(t)}
@@ -503,6 +504,7 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
 function TaskRow({
   task: t,
   productName,
+  productThumb,
   canOpen,
   canEdit,
   selecting,
@@ -513,6 +515,8 @@ function TaskRow({
 }: {
   task: CatalogTask;
   productName?: string;
+  /** The linked item's photo, so a cataloged receipt can be checked at a glance (Dec 20). */
+  productThumb?: string | null;
   canOpen: boolean;
   canEdit: boolean;
   selecting: boolean;
@@ -541,6 +545,7 @@ function TaskRow({
       <button type="button" className="line__main" onClick={selecting ? (eligible ? onToggle : undefined) : onOpen} disabled={!canOpen && !selecting}>
         {/* Once an item is chosen its own name leads; the printed text stays for reference (Dec 15 §2). */}
         <span className="row__title">
+          {productThumb && <StoredImage path={productThumb} alt="" className="line__thumb" />}
           {taskTitle(t, productName)}
           {productName && t.productIds.length > 1 ? <span className="muted"> + {t.productIds.length - 1} more</span> : null}
           {t.kind === 'auto' && <span className="tag tag--quiet">Combined</span>}
