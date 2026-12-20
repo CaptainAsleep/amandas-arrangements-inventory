@@ -4,6 +4,7 @@
  * receipts/{id}/tasks, and pieces are always recorded on the lines underneath.
  */
 import {
+  arrayRemove,
   arrayUnion,
   collection,
   doc,
@@ -121,6 +122,15 @@ export async function separateTask(db: Firestore, receipt: ReceiptDoc, task: Cat
     for (const s of all.length ? all : [task.stored]) batch.delete(doc(tasksCol(db, receipt.id), s.id));
   } else batch.delete(doc(tasksCol(db, receipt.id), task.stored.id));
   await batch.commit();
+}
+
+/**
+ * Undoes "Separate into receipt lines" on an item number this receipt had
+ * combined for her (Michael, Dec 20): the lines with that number group again.
+ * Pieces already recorded stay recorded on their lines.
+ */
+export async function rejoinAuto(db: Firestore, receiptId: string, itemNumber: string): Promise<void> {
+  await updateDoc(doc(db, 'receipts', receiptId), { autoOff: arrayRemove(normSku(itemNumber)), updatedAt: serverTimestamp() });
 }
 
 export interface PortionInput {

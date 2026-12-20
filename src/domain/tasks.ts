@@ -343,7 +343,11 @@ export function priceTiers(cents: number, k: number): { units: number; unitCents
   ];
 }
 
-/** Lines that can be combined by hand: counted inventory lines with pieces left, not already in a stored task. */
+/**
+ * Lines that can be combined by hand: inventory lines not in a split. Lines
+ * already placed qualify too (Michael, Dec 20), so separating can always be
+ * put back; recorded pieces stay recorded on their lines.
+ */
 export function canCombine(t: CatalogTask): boolean {
-  return t.kind !== 'split' && t.cls === 'inventory' && t.remaining > 0;
+  return t.kind !== 'split' && t.cls === 'inventory';
 }

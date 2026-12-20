@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { useInventory } from '../../data/InventoryProvider';
 import { locationName, type Product } from '../../data/model';
 import { addLine, correctionNeedsUndo, correctLine, removeLine, type Placement, type ReceiptDoc } from '../../data/receiptOps';
-import { classifyTask, matchTaskToStock, placeFromTask, separateTask, splitTask, undoTask } from '../../data/taskOps';
+import { classifyTask, matchTaskToStock, placeFromTask, rejoinAuto, separateTask, splitTask, undoTask } from '../../data/taskOps';
 import { noteToteChange } from '../../data/ops';
 import { formatMoney, lineTotal, needsOverlapReview, parseMoney, unitCost, type ReceiptLine } from '../../domain/receipts';
-import { storeSetting, type CatalogTask, type StoredTask } from '../../domain/tasks';
+import { normSku, storeSetting, type CatalogTask, type StoredTask } from '../../domain/tasks';
 import { plural } from '../../lib/format';
 import { createProduct, newOpId, UndoBlocked } from '../../domain/stock';
 import { STATUSES, STATUS_LABELS, isArrangementId, type Status } from '../../domain/types';
@@ -485,6 +485,11 @@ export function TaskSheet({
           {task.cls === 'inventory' && left >= 2 && !reviewLine && (
             <button className="text-btn" onClick={() => setMode('split')}>
               Split into different items
+            </button>
+          )}
+          {single && line.itemNumber && (receipt.autoOff ?? []).includes(normSku(line.itemNumber)) && (
+            <button className="text-btn" onClick={() => void run(() => rejoinAuto(db, receipt.id, line.itemNumber))}>
+              Combine the #{line.itemNumber} lines again
             </button>
           )}
           {task.kind !== 'line' && (
