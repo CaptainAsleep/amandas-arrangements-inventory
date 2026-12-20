@@ -94,7 +94,7 @@ function OpportunityCard({ o, dismissed, onToggle }: { o: Opportunity; dismissed
       ? `Same item in ${o.locationIds.length} places`
       : o.kind === 'group'
         ? `${o.productIds.length} related items in ${o.locationIds.length} places`
-        : 'Waiting in staging';
+        : 'Waiting in a place';
 
   const rows = [...o.holdings].sort((a, b) => {
     // the suggested home first, then by quantity
@@ -139,7 +139,7 @@ function OpportunityCard({ o, dismissed, onToggle }: { o: Opportunity; dismissed
                 <div className="card__meta">
                   {o.kind === 'group' && p ? `${p.name} · ` : ''}
                   {loc?.kind === 'tote' && loc.label ? `${loc.label} · ` : ''}
-                  {loc?.kind === 'tote' ? (full && !isHome ? 'Full, source only' : fullnessLabel(loc.fullness)) : 'Staging'}
+                  {loc?.kind === 'tote' ? (full && !isHome ? 'Full, source only' : fullnessLabel(loc.fullness)) : 'Place'}
                   {isHome && <span className="tag tag--home">Home</span>}
                   {h.status !== 'available' && <span className="tag tag--status">{STATUS_LABELS[h.status]}</span>}
                 </div>

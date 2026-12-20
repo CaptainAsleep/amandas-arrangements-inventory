@@ -319,7 +319,7 @@ export function wherePieces(locationId: string, locationById: Map<string, Locati
     return { name: `In ${locationName(l)}`, detail };
   }
   if (l.kind === 'tote') return { name: locationName(l), detail: placePath(places, l.placeId) || 'Place not set' };
-  return { name: locationName(l), detail: l.kind === 'staging' ? 'Staging' : '' };
+  return { name: locationName(l), detail: l.kind === 'staging' ? 'Place' : '' };
 }
 
 export interface ArrangementSummary {

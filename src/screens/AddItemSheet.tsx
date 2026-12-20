@@ -137,7 +137,7 @@ export function AddItemSheet({ locationId, product, onClose }: { locationId?: st
     setBusy(true);
     setError(null);
     try {
-      if (!where) throw new Error('Choose where the pieces are: a tote or staging area.');
+      if (!where) throw new Error('Choose where the pieces are: a tote or place.');
       if (moving && existing && from) {
         if (qty > from.qty) throw new Error(`Only ${from.qty} there to move.`);
         await transfer(db, actor, {
@@ -293,7 +293,7 @@ export function AddItemSheet({ locationId, product, onClose }: { locationId?: st
             {existing && <span className="muted"> · {existing.ownedQty} already owned</span>}
           </p>
           {!fixed && (
-            <Field label="Where they are" hint={where ? undefined : 'A tote or staging area. You can make a new one here.'}>
+            <Field label="Where they are" hint={where ? undefined : 'A tote or place. You can make a new one here.'}>
               <LocationSelect value={where} onChange={setWhere} allowCreate />
             </Field>
           )}

@@ -22,7 +22,7 @@ export function Staging() {
 
   return (
     <section>
-      <PageHeader title="Staging" subtitle="Temporary places for pieces waiting for a tote. Everything here can be found and moved any time." />
+      <PageHeader title="Places" subtitle="Rooms and spots where pieces, arrangements and totes are kept, like the garage or a sorting table. Everything here can be found and moved any time." />
       {!ready ? (
         <p className="muted">Loading…</p>
       ) : areas.length ? (
@@ -43,11 +43,11 @@ export function Staging() {
           })}
         </ul>
       ) : (
-        <Empty>No staging areas yet. Add one below, such as “Sorting table”.</Empty>
+        <Empty>No places yet. Add one below, such as “Garage” or “Sorting table”.</Empty>
       )}
       {canEdit && (
         <div className="chips__add" style={{ marginTop: '1rem' }}>
-          <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Sorting table" aria-label="New staging area name" onKeyDown={(e) => e.key === 'Enter' && void add()} />
+          <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Garage" aria-label="New place name" onKeyDown={(e) => e.key === 'Enter' && void add()} />
           <button className="btn" disabled={!name.trim()} onClick={() => void add()}>
             Add
           </button>

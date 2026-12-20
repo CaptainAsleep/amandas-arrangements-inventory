@@ -1,40 +1,31 @@
 import { useState } from 'react';
-import { addPlace, createStaging, createTote } from '../data/ops';
+import { createStaging, createTote } from '../data/ops';
 import { useAuth } from '../lib/auth';
 import { useInventory } from '../data/InventoryProvider';
 import { arrangementWhere, locationName, placePath } from '../data/model';
 import { ArrangementSheet } from '../screens/arrangements/ArrangementSheet';
 
 /**
- * All storage places as readable paths, deepest last. Editors can make a new
- * place right here (Michael, Dec 20: the list was empty until places were set
- * up in Settings, so a tote couldn't be given a place at all). A new place is
- * top level, or inside the place currently chosen; deeper nesting is in
- * Settings › Storage places.
+ * Where a tote is: one of her places (Garage, Big room, Sorting table: the
+ * same places pieces and arrangements go, Michael Dec 20), or a storage place
+ * with shelves from Settings. Editors can make a new place right here.
  */
 export function PlaceSelect({ value, onChange, id, emptyLabel = 'Not assigned yet' }: { value: string | null; onChange: (id: string | null) => void; id?: string; emptyLabel?: string }) {
   const { db, places, placeById, locations } = useInventory();
   const { canEdit } = useAuth();
-  // The garage, big room and other staging areas are places a tote can be too.
   const staging = locations.filter((l) => l.kind === 'staging' && l.status === 'active').sort((a, b) => a.label.localeCompare(b.label));
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
-  const [inside, setInside] = useState(false);
   const [busy, setBusy] = useState(false);
   const options = places.map((p) => ({ id: p.id, label: placePath(placeById, p.id) })).sort((a, b) => a.label.localeCompare(b.label));
-  const parent = value && places.some((p) => p.id === value) ? value : null;
 
   async function make() {
     if (!db || !name.trim()) return;
     setBusy(true);
     try {
-      const parentId = inside ? parent : null;
-      const sort = places.filter((p) => p.parentId === parentId).length;
-      const newId = await addPlace(db, name.trim(), parentId, sort);
-      onChange(newId);
+      onChange(await createStaging(db, name));
       setNaming(false);
       setName('');
-      setInside(false);
     } finally {
       setBusy(false);
     }
@@ -53,7 +44,7 @@ export function PlaceSelect({ value, onChange, id, emptyLabel = 'Not assigned ye
       >
         <option value="">{emptyLabel}</option>
         {!!staging.length && (
-          <optgroup label="Staging areas">
+          <optgroup label="Places">
             {staging.map((l) => (
               <option key={l.id} value={l.id}>
                 {locationName(l)}
@@ -79,7 +70,7 @@ export function PlaceSelect({ value, onChange, id, emptyLabel = 'Not assigned ye
               type="text"
               value={name}
               autoFocus
-              placeholder="e.g. Garage, Storage unit"
+              placeholder="e.g. Garage"
               aria-label="New place name"
               onChange={(e) => setName(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), void make())}
@@ -91,11 +82,6 @@ export function PlaceSelect({ value, onChange, id, emptyLabel = 'Not assigned ye
               Cancel
             </button>
           </div>
-          {parent && (
-            <label className="check">
-              <input type="checkbox" checked={inside} onChange={(e) => setInside(e.target.checked)} /> Inside {placePath(placeById, parent)} (like a shelf)
-            </label>
-          )}
         </>
       )}
     </>
@@ -167,7 +153,7 @@ export function LocationSelect({
     try {
       const newId = await createStaging(db, label);
       onChange(newId);
-      setMade(`Staging area “${label.trim()}” made.`);
+      setMade(`Place “${label.trim()}” made.`);
       setNaming(false);
       setLabel('');
     } finally {
@@ -180,7 +166,7 @@ export function LocationSelect({
       <select id={id} value={value} disabled={busy} onChange={(e) => void pick(e.target.value)}>
         <option value="">Choose…</option>
         {!!staging.length && (
-          <optgroup label="Staging">
+          <optgroup label="Places">
             {staging.map((l) => (
               <option key={l.id} value={l.id}>
                 {locationName(l)}
@@ -218,14 +204,14 @@ export function LocationSelect({
         {creating && (
           <optgroup label="New">
             <option value="__tote">+ New tote</option>
-            <option value="__staging">+ New staging area…</option>
+            <option value="__staging">+ New place…</option>
             <option value="__arrangement">+ New arrangement…</option>
           </optgroup>
         )}
       </select>
       {naming && (
         <div className="inline-create">
-          <input type="text" value={label} autoFocus placeholder="e.g. Sorting table" aria-label="New staging area name" onChange={(e) => setLabel(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), void makeStaging())} />
+          <input type="text" value={label} autoFocus placeholder="e.g. Garage" aria-label="New place name" onChange={(e) => setLabel(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), void makeStaging())} />
           <button type="button" className="btn btn--small" disabled={busy || !label.trim()} onClick={() => void makeStaging()}>
             Make it
           </button>

@@ -124,7 +124,7 @@ export function ReservePage() {
             }}
           >
             <option value="">Not set</option>
-            <optgroup label="Totes and staging">
+            <optgroup label="Totes and places">
               {locations
                 .filter((l) => l.status === 'active' && (l.kind === 'tote' || l.kind === 'staging'))
                 .sort((a, b) => locationName(a).localeCompare(locationName(b)))

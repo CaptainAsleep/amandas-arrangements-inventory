@@ -43,7 +43,7 @@ export function WithinSelect({ value, onChange, id }: { value: string; onChange:
     <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
       <option value="">Choose…</option>
       <option value={HOME}>Home · on display (deployed)</option>
-      {group('Staging', staging)}
+      {group('Places', staging)}
       {group('Totes', totes)}
     </select>
   );

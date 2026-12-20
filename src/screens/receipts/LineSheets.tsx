@@ -831,7 +831,7 @@ function PlaceSheet({
           )}
           <p className="muted" style={{ margin: 0 }}>
             {/* While saving, the live count drops to 0 before the sheet closes; don't flash it. */}
-            {busy ? `Placing ${total}…` : `${left} to place.${left > 1 ? ' Split between totes, staging and arrangements as you put them away.' : ''}`}
+            {busy ? `Placing ${total}…` : `${left} to place.${left > 1 ? ' Split between totes, places and arrangements as you put them away.' : ''}`}
           </p>
           {rows.map((r, i) => (
             <div key={i} className="placement">

@@ -11,7 +11,7 @@ const TABS: { to: string; label: string; icon: IconName }[] = [
   { to: '/totes', label: 'Totes', icon: 'tote' },
   { to: '/arrangements', label: 'Arrangements', icon: 'vase' },
   { to: '/receipts', label: 'Receipts', icon: 'receipt' },
-  { to: '/staging', label: 'Staging', icon: 'table' },
+  { to: '/staging', label: 'Places', icon: 'table' },
   { to: '/settings', label: 'Settings', icon: 'settings' },
 ];
 

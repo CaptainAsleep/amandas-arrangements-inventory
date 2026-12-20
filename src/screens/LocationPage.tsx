@@ -123,12 +123,12 @@ function LocationView({ loc }: { loc: Location }) {
     <section>
       {isTote && <OpenTray current={loc.id} ids={tray} />}
       <PageHeader
-        back={{ to: isTote ? '/totes' : '/staging', label: isTote ? 'Totes' : 'Staging' }}
-        title={isTote ? `Tote ${loc.code}` : loc.label || 'Staging area'}
+        back={{ to: isTote ? '/totes' : '/staging', label: isTote ? 'Totes' : 'Places' }}
+        title={isTote ? `Tote ${loc.code}` : loc.label || 'Place'}
         subtitle={
           <>
             {isTote && loc.label ? <>{loc.label} · </> : null}
-            {isTote ? placePath(placeById, loc.placeId) || 'Place not set' : 'Temporary place'} · {plural(pieces, arrangements.length ? 'loose piece' : 'piece')}
+            {isTote ? placePath(placeById, loc.placeId) || 'Place not set' : 'Place'} · {plural(pieces, arrangements.length ? 'loose piece' : 'piece')}
             {arrangements.length > 0 && ` · ${plural(arrangements.length, 'arrangement')}`}
           </>
         }
@@ -255,7 +255,7 @@ function EditLocationSheet({ loc, onClose }: { loc: Location; onClose: () => voi
   }
   return (
     <Sheet
-      title={isTote ? `Tote ${loc.code}` : 'Staging area'}
+      title={isTote ? `Tote ${loc.code}` : 'Place'}
       open
       onClose={onClose}
       footer={
