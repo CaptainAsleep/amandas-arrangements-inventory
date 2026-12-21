@@ -947,12 +947,12 @@ function MatchSheet({
           </p>
         ) : (
           <p className="notice" style={{ margin: 0 }}>
-            No pieces of {product?.name} were waiting for a receipt. Gifts, yard-sale finds and old stock are never linked.
+            Every piece of {product?.name} is already linked to a receipt, so there was nothing to link this one to.
           </p>
         )}
         {result.excess > 0 && (
           <p style={{ margin: 0 }}>
-            {result.excess} more on the receipt. If they’re in hand, add them now; otherwise they stay on the checklist until they turn up.
+            This receipt line has {result.excess} more than {result.matched > 0 ? 'that' : 'were linked'}. If you have them, record them as new pieces now. If not, the line stays open on the receipt’s checklist for later.
           </p>
         )}
       </Sheet>

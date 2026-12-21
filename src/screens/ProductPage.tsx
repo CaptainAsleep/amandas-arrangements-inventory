@@ -4,10 +4,10 @@ import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { useInventory } from '../data/InventoryProvider';
 import { locationLink, missingForComplete, termName, wherePieces, type Product } from '../data/model';
 import { updateProduct } from '../data/ops';
-import { STATUS_LABELS, type Acquisition, type Retirement, type Status } from '../domain/types';
+import { STATUS_LABELS, type Acquisition, type AcquisitionSource, type Cost, type Retirement, type Status } from '../domain/types';
 import type { VocabListKey } from '../domain/vocab';
 import { useActor, useAuth } from '../lib/auth';
-import { redateLots } from '../domain/stock';
+import { redateLots, revalueLot } from '../domain/stock';
 import { PhotoBlock } from '../media/PhotoBlock';
 import { PageHeader } from '../ui/PageHeader';
 import { formatDate } from '../lib/format';
@@ -237,7 +237,7 @@ function ProductView({ p }: { p: Product }) {
                       <span className="row__qty">{l.units}</span>
                       {canEdit && l.units > 0 ? (
                         <button className="btn btn--quiet btn--small" onClick={() => setRedating(l)}>
-                          Date
+                          {l.receiptId ? 'Date' : 'Edit'}
                         </button>
                       ) : (
                         <span />
@@ -365,13 +365,28 @@ function RedateSheet({ lot, onClose }: { lot: Acquisition; onClose: () => void }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fromReceipt = !!lot.receiptId;
+  // Pieces entered without a receipt: source and price can be corrected too (Michael, Dec 20).
+  const [source, setSource] = useState<Exclude<AcquisitionSource, 'receipt'>>(lot.source === 'receipt' ? 'unknown' : lot.source);
+  const [costChoice, setCostChoice] = useState<'unknown' | 'zero' | 'paid'>(lot.cost.state === 'documented' ? 'paid' : lot.cost.state === 'zero' ? 'zero' : 'unknown');
+  const [priceMode, setPriceMode] = useState<'each' | 'total'>('each');
+  const [priceText, setPriceText] = useState(lot.cost.state === 'documented' ? ((lot.cost.unitCents ?? 0) / 100).toFixed(2) : '');
+  const enteredCents = Math.round(Number.parseFloat(priceText) * 100);
+  const unitCents = priceMode === 'total' && lot.units > 0 ? Math.round(enteredCents / lot.units) : enteredCents;
+  const newCost: Cost | null =
+    costChoice === 'paid' ? (Number.isFinite(unitCents) && unitCents >= 0 ? { state: 'documented', unitCents } : null) : { state: costChoice };
+  const costChanged =
+    !!newCost && (newCost.state !== lot.cost.state || (newCost.state === 'documented' && newCost.unitCents !== lot.cost.unitCents));
+  const sourceChanged = !fromReceipt && source !== lot.source;
+  const dateChanged = (date || null) !== (lot.acquiredOn ?? null);
 
   async function save() {
     if (!db || !actor) return;
     setBusy(true);
     setError(null);
     try {
-      await redateLots(db, actor, { lotIds: [lot.id], acquiredOn: date || null });
+      if (!fromReceipt && costChoice === 'paid' && !newCost) throw new Error('That price doesn’t look right.');
+      if (!fromReceipt && (costChanged || sourceChanged)) await revalueLot(db, actor, { lotId: lot.id, source, cost: newCost! });
+      if (dateChanged) await redateLots(db, actor, { lotIds: [lot.id], acquiredOn: date || null });
       onClose();
     } catch (e) {
       setError((e as Error).message);
@@ -382,7 +397,7 @@ function RedateSheet({ lot, onClose }: { lot: Acquisition; onClose: () => void }
 
   return (
     <Sheet
-      title="Purchase date"
+      title={fromReceipt ? 'Purchase date' : 'Edit purchase'}
       open
       onClose={onClose}
       footer={
@@ -395,8 +410,8 @@ function RedateSheet({ lot, onClose }: { lot: Acquisition; onClose: () => void }
             <button className="btn btn--quiet" onClick={onClose}>
               Cancel
             </button>
-            <button className="btn" disabled={busy || (date || null) === (lot.acquiredOn ?? null)} onClick={() => void save()}>
-              {busy ? 'Saving…' : 'Save date'}
+            <button className="btn" disabled={busy || !(dateChanged || costChanged || sourceChanged)} onClick={() => void save()}>
+              {busy ? 'Saving…' : 'Save'}
             </button>
           </>
         )
@@ -412,11 +427,48 @@ function RedateSheet({ lot, onClose }: { lot: Acquisition; onClose: () => void }
         </p>
       ) : (
         <>
+          <Field label="Where they came from">
+            <select value={source} onChange={(e) => setSource(e.target.value as typeof source)}>
+              {(['unknown', 'yardSale', 'oldStock', 'gift', 'handmade'] as const).map((k) => (
+                <option key={k} value={k}>
+                  {SOURCE_LABEL[k]}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Cost">
+            <div className="chips">
+              {(['unknown', 'zero', 'paid'] as const).map((c) => (
+                <button key={c} type="button" className={`chip ${costChoice === c ? 'chip--on' : ''}`} aria-pressed={costChoice === c} onClick={() => setCostChoice(c)}>
+                  {{ unknown: 'Unknown', zero: 'No cost', paid: 'Price paid' }[c]}
+                </button>
+              ))}
+            </div>
+          </Field>
+          {costChoice === 'paid' && (
+            <>
+              {lot.units > 1 && (
+                <div className="chips">
+                  {(['each', 'total'] as const).map((m) => (
+                    <button key={m} type="button" className={`chip ${priceMode === m ? 'chip--on' : ''}`} aria-pressed={priceMode === m} onClick={() => setPriceMode(m)}>
+                      {m === 'each' ? 'Price per piece' : `Total for all ${lot.units}`}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <Field
+                label={priceMode === 'total' ? `Total paid for ${lot.units} pieces` : 'Price per piece'}
+                hint={priceMode === 'total' && newCost?.state === 'documented' ? `That’s ${money(newCost.unitCents ?? 0)} each.` : undefined}
+              >
+                <input type="number" inputMode="decimal" min="0" step="0.01" value={priceText} onChange={(e) => setPriceText(e.target.value)} placeholder="0.00" />
+              </Field>
+            </>
+          )}
           <Field label="Date acquired" hint="Leave blank if you don’t know.">
             <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
           </Field>
           <p className="muted" style={{ margin: 0 }}>
-            Only the date changes. If any of this item was retired, its cost is worked out again, since retired pieces are costed from the oldest purchases first.
+            If any of this item was retired, its cost is worked out again.
           </p>
         </>
       )}

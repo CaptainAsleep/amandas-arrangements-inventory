@@ -31,8 +31,13 @@ export type CostState = 'documented' | 'zero' | 'unknown';
 
 export type AcquisitionSource = 'receipt' | 'unknown' | 'gift' | 'yardSale' | 'oldStock' | 'handmade';
 
-/** Sources a later receipt is allowed to claim (R03). Gifts etc. never match. */
-export const MATCHABLE_SOURCES: readonly AcquisitionSource[] = ['unknown'];
+/**
+ * Sources a later receipt can claim (R03), in the order it claims them: pieces
+ * with no source yet first, then anything she set without a receipt. A thrift
+ * find often turns out to have one (Michael, Dec 20), and she can always
+ * change her mind. Pieces already on a receipt are never taken from it.
+ */
+export const MATCHABLE_SOURCES: readonly AcquisitionSource[] = ['unknown', 'yardSale', 'oldStock', 'gift', 'handmade'];
 
 export interface Cost {
   state: CostState;
@@ -93,7 +98,7 @@ export interface Holding {
   lastOp: string;
 }
 
-export type MovementType = 'intake' | 'move' | 'status' | 'retire' | 'receiptMatch' | 'undo' | 'arrangementMove' | 'redate';
+export type MovementType = 'intake' | 'move' | 'status' | 'retire' | 'receiptMatch' | 'undo' | 'arrangementMove' | 'redate' | 'revalue';
 
 export function holdingId(productId: string, locationId: string, status: Status): string {
   return `${productId}__${locationId}__${status}`;

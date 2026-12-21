@@ -437,8 +437,9 @@ export interface MatchResult {
 /**
  * R03: a receipt found after the pieces were already cataloged from a tote.
  * Converts up to `units` of the product's unknown-source stock into this
- * receipt's purchase lot. No stock is added; holdings are untouched. Gifts,
- * yard-sale finds and old stock are never claimed. Units manually allocated
+ * receipt's purchase lot. No stock is added; holdings are untouched. Pieces
+ * with no source go first, then thrift/yard-sale, old stock, gifts, handmade;
+ * pieces already on a receipt are never claimed. Units manually allocated
  * to a retirement stay where they are.
  */
 export async function matchReceipt(db: Firestore, actor: Actor, input: MatchReceiptInput): Promise<MatchResult> {
@@ -449,7 +450,8 @@ export async function matchReceipt(db: Firestore, actor: Actor, input: MatchRece
   const pinned = new Map<string, number>();
   for (const r of existing) for (const m of r.manual ?? []) pinned.set(m.acquisitionId, (pinned.get(m.acquisitionId) ?? 0) + m.units);
 
-  const candidates = lots.filter((l) => MATCHABLE_SOURCES.includes(l.source) && l.units > 0).sort(lotOrder);
+  const rank = (l: Acquisition) => MATCHABLE_SOURCES.indexOf(l.source);
+  const candidates = lots.filter((l) => MATCHABLE_SOURCES.includes(l.source) && l.units > 0).sort((a, b) => rank(a) - rank(b) || lotOrder(a, b));
   let need = input.units;
   const reductions: { id: string; units: number }[] = [];
   for (const lot of candidates) {
@@ -684,6 +686,53 @@ export async function redateLots(
     changed += ids.length;
   }
   return changed;
+}
+
+/**
+ * Corrects where pieces came from and what they cost, for pieces entered
+ * without a receipt (Michael, Dec 20: a total typed where a per-piece price
+ * was meant could not be fixed). Receipt pieces are corrected on the receipt.
+ * Retired pieces' costs are worked out again.
+ */
+export async function revalueLot(
+  db: Firestore,
+  actor: Actor,
+  input: { lotId: string; source: Exclude<AcquisitionSource, 'receipt'>; cost: Cost },
+): Promise<void> {
+  const snap = await getDoc(doc(db, 'acquisitions', input.lotId));
+  if (!snap.exists()) throw new StockError('That purchase record can’t be found.');
+  if (snap.get('source') === 'receipt') throw new StockError('These came from a receipt. Fix the price on the receipt line.');
+  const cost: Cost =
+    input.cost.state === 'documented'
+      ? (() => {
+          const c = input.cost.unitCents;
+          if (c === undefined || !Number.isInteger(c) || c < 0) throw new StockError('Enter a price of $0 or more.');
+          return { state: 'documented', unitCents: c };
+        })()
+      : { state: input.cost.state };
+  const productId = snap.get('productId') as string;
+  const [lots, existing] = await Promise.all([readLots(db, productId), readRetirements(db, productId)]);
+  const before = lots.find((l) => l.id === input.lotId)!;
+  const opId = newOpId();
+  const batch = writeBatch(db);
+  writeMovement(db, batch, opId, actor, 'revalue', {
+    productId,
+    lotId: input.lotId,
+    fromSource: before.source,
+    toSource: input.source,
+    fromCost: before.cost,
+    toCost: cost,
+  });
+  batch.update(doc(db, 'acquisitions', input.lotId), { source: input.source, cost, lastOp: opId });
+  rewriteChangedAllocations(
+    db,
+    batch,
+    opId,
+    lots.map((l) => (l.id === input.lotId ? { ...l, source: input.source, cost } : l)),
+    existing.map((r) => ({ id: r.id, qty: r.qty, date: r.date, method: r.method, manual: r.manual })),
+    new Map(existing.map((r) => [r.id, r])),
+  );
+  await batch.commit();
 }
 
 /** Brings every purchase recorded from a receipt in line with the receipt's (corrected) date. */

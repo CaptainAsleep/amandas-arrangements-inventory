@@ -8,6 +8,7 @@ import {
   changeStatus,
   createProduct,
   matchReceipt,
+  revalueLot,
   moveStock,
   retireStock,
   transfer,
@@ -167,6 +168,19 @@ describe('receipt matched after tote-first cataloging (R03)', () => {
     expect(l.find((x) => x.source === 'receipt')!.units).toBe(10);
   });
 
+  it('claims a thrift find once its receipt turns up, after no-source pieces, never another receipt’s (Dec 20)', async () => {
+    const p = await createProduct(db, { name: 'Unadorned wreath' });
+    await addStock(db, amanda, { productId: p, locationId: 'tote-010', qty: 2, acquisition: { source: 'yardSale', cost: { state: 'documented', unitCents: 300 } } });
+    await addStock(db, amanda, { productId: p, locationId: 'tote-010', qty: 1 }); // no source yet
+    await addStock(db, amanda, { productId: p, locationId: 'tote-010', qty: 4, acquisition: { source: 'receipt', cost: { state: 'documented', unitCents: 800 }, receiptId: 'r1', lineId: 'l1' } });
+    const res = await matchReceipt(db, amanda, { productId: p, units: 5, receiptId: 'r11', lineId: 'l1', acquiredOn: '2026-12-01', cost: { state: 'documented', unitCents: 350 } });
+    expect(res).toMatchObject({ matched: 3, excess: 2 });
+    expect(await product(p)).toEqual({ ownedQty: 7, availableQty: 7 });
+    const l = await lots(p);
+    expect(l.filter((x) => x.source === 'yardSale' || x.source === 'unknown').reduce((n, x) => n + x.units, 0)).toBe(0);
+    expect(l.filter((x) => x.source === 'receipt').map((x) => x.units).sort()).toEqual([3, 4]); // the earlier receipt keeps its 4
+  });
+
   it('re-prices an earlier FIFO retirement once the receipt turns up', async () => {
     const p = await createProduct(db, { name: 'Lavender bunch' });
     await addStock(db, amanda, { productId: p, locationId: 'tote-009', qty: 10 });
@@ -179,9 +193,9 @@ describe('receipt matched after tote-first cataloging (R03)', () => {
     expect(after.costRetiredCents).toBe(750);
   });
 
-  it('never claims gifts, yard-sale finds or old stock', async () => {
+  it('never claims pieces already on a receipt', async () => {
     const p = await createProduct(db, { name: 'Brass candlestick' });
-    await addStock(db, amanda, { productId: p, locationId: 't', qty: 2, acquisition: { source: 'gift', cost: { state: 'zero' } } });
+    await addStock(db, amanda, { productId: p, locationId: 't', qty: 2, acquisition: { source: 'receipt', cost: { state: 'documented', unitCents: 700 }, receiptId: 'r0', lineId: 'l0' } });
     const res = await matchReceipt(db, amanda, { productId: p, units: 2, receiptId: 'r', lineId: 'l', acquiredOn: '2026-11-01', cost: { state: 'documented', unitCents: 900 } });
     expect(res).toMatchObject({ matched: 0, excess: 2 });
   });
@@ -271,5 +285,22 @@ describe('undoing what a receipt line recorded', () => {
     expect(after.every((l) => l.source === 'unknown')).toBe(true);
     expect(sum(after)).toBe(8);
     expect(await product(p)).toEqual({ ownedQty: 8, availableQty: 8 });
+  });
+});
+
+describe('correcting pieces entered without a receipt (Dec 20)', () => {
+  it('fixes a total typed as a per-piece price, and the source; receipt pieces are refused', async () => {
+    const p = await createProduct(db, { name: 'Blush pink wildflower spray' });
+    await addStock(db, amanda, { productId: p, locationId: 't', qty: 4, acquisition: { source: 'unknown', cost: { state: 'documented', unitCents: 2000 } } });
+    const lot = (await getDocs(query(collection(db, 'acquisitions'), where('productId', '==', p)))).docs[0]!;
+    await revalueLot(db, amanda, { lotId: lot.id, source: 'yardSale', cost: { state: 'documented', unitCents: 500 } });
+    const after = await getDoc(doc(db, 'acquisitions', lot.id));
+    expect(after.get('cost')).toEqual({ state: 'documented', unitCents: 500 });
+    expect(after.get('source')).toBe('yardSale');
+    expect(after.get('units')).toBe(4);
+
+    await addStock(db, amanda, { productId: p, locationId: 't', qty: 1, acquisition: { source: 'receipt', cost: { state: 'documented', unitCents: 700 }, receiptId: 'r', lineId: 'l' } });
+    const rLot = (await getDocs(query(collection(db, 'acquisitions'), where('receiptId', '==', 'r')))).docs[0]!;
+    await expect(revalueLot(db, amanda, { lotId: rLot.id, source: 'unknown', cost: { state: 'unknown' } })).rejects.toThrow(/receipt/);
   });
 });
