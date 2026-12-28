@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { STARTER_VOCAB, addTerm, reorderTerms, slug, suggestPackingGroup } from '../src/domain/vocab';
+import { STARTER_VOCAB, addTerm, reorderTerms, slug, suggestPackingGroup, vocabFrom } from '../src/domain/vocab';
 
 const groups = STARTER_VOCAB.packingGroups;
 const pick = (seasons: string[], holidays: string[]) => suggestPackingGroup(groups, { seasons, holidays })?.name ?? null;
@@ -64,5 +64,19 @@ describe('reordering (drag to reorder)', () => {
   it('ignores a drop on itself or on an unknown term', () => {
     expect(reorderTerms(list, 'red', 'red')).toBe(list);
     expect(reorderTerms(list, 'red', 'nope')).toBe(list);
+  });
+});
+
+describe('a starter term added later (Mix, Dec 28)', () => {
+  const plain = { id: 'plain', name: 'Plain', active: true };
+  it('joins lists saved before it existed, after her own terms', () => {
+    expect(vocabFrom({ visualEffects: [plain] }).visualEffects.map((t) => t.id)).toEqual(['plain', 'mix']);
+  });
+  it('is not added twice, nor brought back once renamed or turned off', () => {
+    const off = [plain, { id: 'mix', name: 'Mixed finish', active: false }];
+    expect(vocabFrom({ visualEffects: off }).visualEffects).toEqual(off);
+    const own = [plain, { id: 'mix-2', name: 'mix', active: true }];
+    expect(vocabFrom({ visualEffects: own }).visualEffects).toEqual(own);
+    expect(vocabFrom({}).visualEffects.filter((t) => t.id === 'mix')).toHaveLength(1);
   });
 });

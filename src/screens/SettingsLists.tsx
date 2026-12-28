@@ -62,8 +62,8 @@ export const LIST_GROUPS: { heading: string; lists: ListMeta[] }[] = [
     lists: [
       { key: 'ornamentTypes', label: 'Type', hint: '' },
       { key: 'ornamentSizes', label: 'Size', hint: '' },
-      { key: 'ornamentStyles', label: 'Style', hint: 'Balls only' },
-      { key: 'visualEffects', label: 'Visual Effect', hint: 'Balls only' },
+      { key: 'ornamentStyles', label: 'Style', hint: '' },
+      { key: 'visualEffects', label: 'Visual Effect', hint: '' },
     ],
   },
   {

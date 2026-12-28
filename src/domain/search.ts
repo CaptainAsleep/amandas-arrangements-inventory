@@ -10,8 +10,8 @@
  *   is included. Every other criterion combines with AND; several choices
  *   within one field combine with OR.
  * - All Seasons items appear in every season's results unless excluded.
- * - A value only counts where it applies: a Ball's style is ignored once the
- *   ornament is changed to Vertical.
+ * - A value only counts where it applies: an ornament's style is ignored once
+ *   the item is moved to another category.
  * - Each product is returned once, however many of its tags match.
  */
 import type { HoldingRow, Location, Place, Product } from '../data/model';

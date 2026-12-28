@@ -196,9 +196,23 @@ export function upgradeVocab(old: Record<string, unknown>): VocabUpgrade {
   return { vocab, needsDecision };
 }
 
-/** Merges a stored document over the starters so a list added later still appears. */
+/**
+ * Starter terms added after the lists were first saved. Each joins its stored
+ * list once: terms are never deleted, only turned off, so a list that has it
+ * in any form (renamed or off) is left exactly as Amanda has it.
+ */
+const LATER_TERMS: { list: 'visualEffects'; term: Term }[] = [
+  { list: 'visualEffects', term: { id: 'mix', name: 'Mix', active: true } }, // Michael, Dec 28
+];
+
+/** Merges a stored document over the starters so a list or term added later still appears. */
 export function vocabFrom(stored: Record<string, unknown>): Vocab {
-  return { ...STARTER_VOCAB, ...(stored as Partial<Vocab>) };
+  const vocab = { ...STARTER_VOCAB, ...(stored as Partial<Vocab>) };
+  for (const { list, term } of LATER_TERMS) {
+    const has = vocab[list].some((t) => t.id === term.id || t.name.trim().toLowerCase() === term.name.toLowerCase());
+    if (!has) vocab[list] = [...vocab[list], term];
+  }
+  return vocab;
 }
 
 export type { ColorTerm, ScopedTerm };

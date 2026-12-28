@@ -170,7 +170,7 @@ export const STARTER_LISTS = {
   ornamentTypes: t('Ball', 'Vertical', 'Shaped', 'Tree Pick'),
   ornamentSizes: t('Small/Mini', 'Regular', 'Large'),
   ornamentStyles: t('Standard', 'Specialty'),
-  visualEffects: t('Plain', 'Sparkle'),
+  visualEffects: t('Plain', 'Sparkle', 'Mix'),
   // §4.8 Decorative Accessories
   accessoryTypes: t('Tree Skirt', 'Tree Collar', 'Tree Topper', 'Ribbon', 'Bow', 'Other'),
   topperStyles: t('Star', 'Angel', 'Bow', 'Other'),
@@ -262,7 +262,7 @@ const F = {
     label: 'Style',
     kind: 'one',
     list: 'ornamentStyles',
-    hint: 'Standard balls are interchangeable; Specialty are chosen by design.',
+    hint: 'Standard ornaments are interchangeable; Specialty are chosen by design.',
   },
   visualEffect: { key: 'visualEffect', label: 'Visual Effect', kind: 'one', list: 'visualEffects' },
   accessoryType: { key: 'accessoryType', label: 'Type', kind: 'one', list: 'accessoryTypes' },
@@ -285,7 +285,7 @@ const has = (attrs: Attrs, key: string, id: string): boolean => {
 /**
  * The fields a product shows for its category, given what's chosen so far
  * (some fields depend on others: Greenery Type on a Greenery garland, Light
- * Color on a pre-lit tree, Style and Visual Effect on a Ball, the accessory
+ * Color on a pre-lit tree, Style and Visual Effect once an ornament has a type, the accessory
  * type's own row).
  */
 export function fieldsFor(category: string | null | undefined, attrs: Attrs = {}): FieldDef[] {
@@ -321,7 +321,8 @@ export function fieldsFor(category: string | null | undefined, attrs: Attrs = {}
         F.characteristics,
       ];
     case 'ornaments':
-      return [F.ornamentType, F.ornamentSize, ...(has(attrs, 'ornamentType', ID.ball) ? [F.ornamentStyle, F.visualEffect] : [])];
+      // Every ornament type has a style and effect, not only balls (Michael, Dec 28).
+      return [F.ornamentType, F.ornamentSize, ...(isBlank(attrs.ornamentType) ? [] : [F.ornamentStyle, F.visualEffect])];
     case 'decorative-accessories': {
       const type = attrs.accessoryType;
       const extra: FieldDef[] =

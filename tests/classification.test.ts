@@ -213,13 +213,22 @@ describe('08–10, 14: fields that depend on other choices', () => {
     expect(keys('christmas-trees', { lighting: 'unlit' })).not.toContain('lightColor');
     expect(keys('christmas-trees', { lighting: 'pre-lit' })).toContain('lightColor');
   });
-  it('10: a Ball changed to Vertical hides Style and Visual Effect, keeps them, and they stop counting', () => {
-    const attrs = { ornamentType: 'vertical', ornamentSize: 'regular', ornamentStyle: 'standard', visualEffect: 'sparkle' };
-    expect(keys('ornaments', attrs)).toEqual(['ornamentType', 'ornamentSize']);
-    expect(hiddenValues('ornaments', attrs)).toEqual(['ornamentStyle', 'visualEffect']);
-    const p = prod('finial', { categoryId: 'ornaments', attrs });
-    expect(find([p], { attrs: { visualEffect: ['sparkle'] } })).toEqual([]);
-    expect(find([{ ...p, attrs: { ...attrs, ornamentType: 'ball' } }], { attrs: { visualEffect: ['sparkle'] } })).toEqual(['finial']);
+  it('10: every ornament type has Style and Visual Effect, and each choice can be searched (Michael, Dec 28)', () => {
+    expect(keys('ornaments', {})).toEqual(['ornamentType', 'ornamentSize']);
+    expect(STARTER_LISTS.visualEffects.map((t) => t.name)).toEqual(['Plain', 'Sparkle', 'Mix']);
+    for (const type of ['ball', 'vertical', 'shaped', 'tree-pick']) {
+      expect(keys('ornaments', { ornamentType: type })).toEqual(['ornamentType', 'ornamentSize', 'ornamentStyle', 'visualEffect']);
+      for (const style of ['standard', 'specialty'])
+        for (const effect of ['plain', 'sparkle', 'mix']) {
+          const p = prod('finial', { categoryId: 'ornaments', attrs: { ornamentType: type, ornamentStyle: style, visualEffect: effect } });
+          expect(find([p], { attrs: { ornamentStyle: [style], visualEffect: [effect] } })).toEqual(['finial']);
+          expect(find([p], { attrs: { visualEffect: ['plain', 'sparkle', 'mix'].filter((e) => e !== effect) } })).toEqual([]);
+        }
+    }
+    // Moved out of Ornaments, they are kept but stop counting.
+    const attrs = { ornamentType: 'vertical', ornamentStyle: 'standard', visualEffect: 'sparkle' };
+    expect(hiddenValues('wreaths', attrs)).toEqual(['ornamentType', 'ornamentStyle', 'visualEffect']);
+    expect(find([prod('x', { categoryId: 'wreaths', attrs })], { attrs: { visualEffect: ['sparkle'] } })).toEqual([]);
   });
   it('14: a Bow topper and an accessory Bow have their own fields', () => {
     expect(keys('decorative-accessories', { accessoryType: 'tree-topper' })).toEqual([
