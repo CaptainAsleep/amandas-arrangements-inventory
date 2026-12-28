@@ -9,7 +9,7 @@ import { normSku, storeSetting, type CatalogTask, type StoredTask } from '../../
 import { plural } from '../../lib/format';
 import { createProduct, newOpId, UndoBlocked } from '../../domain/stock';
 import { STATUSES, STATUS_LABELS, isArrangementId, type Status } from '../../domain/types';
-import { useActor } from '../../lib/auth';
+import { useActor, useAuth } from '../../lib/auth';
 import { CaptureButton } from '../../media/CaptureButton';
 import { useUploads } from '../../media/UploadsProvider';
 import type { ProcessedImage } from '../../media/process';
@@ -37,6 +37,7 @@ export function LineEditSheet({
   seq,
   line,
   inSplit = false,
+  linkedIds = [],
   onClose,
   onDeleted,
 }: {
@@ -45,6 +46,8 @@ export function LineEditSheet({
   line?: ReceiptLine;
   /** The line is split into portions: its usable pieces can't change until the split is separated. */
   inSplit?: boolean;
+  /** The items the line was put with, shown so a missing photo can be added here. */
+  linkedIds?: string[];
   onClose: () => void;
   /** After the line is deleted (the task it belonged to may be gone). Defaults to onClose. */
   onDeleted?: () => void;
@@ -170,6 +173,7 @@ export function LineEditSheet({
           {recorded > 0 ? `. ${plural(recorded, 'piece')} from this line ${recorded === 1 ? 'is' : 'are'} already placed` : ''}.
         </p>
       )}
+      <LinkedItems ids={linkedIds} />
       <Field label="Description as printed">
         <input type="text" value={f.description} onChange={set('description')} placeholder="GLASS ORNAMENT 50PK" autoFocus={!line} />
       </Field>
@@ -530,14 +534,36 @@ function LinkedItems({ ids }: { ids: string[] }) {
     <div className="linked-items">
       <span className="printed__label">{items.length === 1 ? 'Put with this item' : `Put with ${items.length} items`}</span>
       {items.map((p) => (
-        <div key={p.id} className="linked-item">
-          <StoredImage path={p.photo?.preview ?? p.photo?.thumb} alt={p.name} className="linked-item__photo" />
-          <span className="linked-item__name">{p.name}</span>
-          <span className="muted linked-item__meta">
-            {p.ownedQty} owned{p.photo ? '' : ' · no photo yet'}
-          </span>
-        </div>
+        <LinkedItem key={p.id} p={p} />
       ))}
+    </div>
+  );
+}
+
+/** One linked item. Without a photo, it can be given one here, not only from its own page (Michael, Dec 28). */
+function LinkedItem({ p }: { p: Product }) {
+  const { canEdit } = useAuth();
+  const { queue, summary } = useUploads();
+  const [localPhoto, setLocalPhoto] = useState<string | null>(null);
+
+  // A photo just taken shows right away, while it uploads.
+  useEffect(() => {
+    if (queue) void queue.localPreviewFor({ kind: 'product', docId: p.id }).then(setLocalPhoto);
+  }, [queue, summary, p.id]);
+
+  return (
+    <div className="linked-item">
+      <StoredImage path={p.photo?.preview ?? p.photo?.thumb} localUrl={localPhoto} alt={p.name} className="linked-item__photo" />
+      <span className="linked-item__name">{p.name}</span>
+      <span className="muted linked-item__meta">
+        {p.ownedQty} owned{p.photo ? '' : localPhoto ? ' · saving photo' : ' · no photo yet'}
+      </span>
+      {canEdit && queue && !p.photo && !localPhoto && (
+        <CaptureButton
+          className="linked-item__capture"
+          onCaptured={(img) => queue.enqueue({ kind: 'product', docId: p.id }, img, 'replace').then(() => undefined)}
+        />
+      )}
     </div>
   );
 }

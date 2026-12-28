@@ -2838,6 +2838,10 @@ input[type='date']::-webkit-calendar-picker-indicator {
   object-fit: cover;
   border-radius: 10px;
 }
+.linked-item__capture {
+  grid-column: 1 / -1;
+  margin-top: 0.5rem;
+}
 .linked-item__name {
   font-weight: 600;
 }

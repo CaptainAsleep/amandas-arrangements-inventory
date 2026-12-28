@@ -480,12 +480,15 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
         (() => {
           const l = lines.find((x) => x.id === fixLine);
           if (!l) return null;
+          // A split line's items each have their own row under Tasks.
+          const t = taskOfLine(l.id);
           return (
             <LineEditSheet
               receiptId={r.id}
               seq={l.seq}
               line={l}
-              inSplit={taskOfLine(l.id)?.kind === 'split'}
+              inSplit={t?.kind === 'split'}
+              linkedIds={t?.kind === 'split' ? [] : [...new Set([...(l.productIds ?? []), ...(l.productId ? [l.productId] : [])])]}
               onClose={() => setFixLine(null)}
             />
           );
