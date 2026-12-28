@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useInventory } from '../data/InventoryProvider';
 import { addVocabTerm } from '../data/ops';
 import {
@@ -18,6 +18,7 @@ import {
   type FieldDef,
 } from '../domain/classification';
 import { suggestPackingGroup, type Term, type Vocab, type VocabListKey } from '../domain/vocab';
+import { KIND_FIELDS, namedElsewhere, typedElsewhere, type Elsewhere } from '../domain/elsewhere';
 import { useAuth } from '../lib/auth';
 import { ChipPicker } from '../ui/ChipPicker';
 import { Field } from '../ui/controls';
@@ -104,6 +105,27 @@ export function ProductFields({
   const fields = fieldsFor(draft.categoryId, draft.attrs);
   const hidden = hiddenValues(draft.categoryId, draft.attrs);
 
+  // Something typed here that already has a home in another category (Michael, Dec 28).
+  const chosenKind = fields
+    .filter((f) => KIND_FIELDS.has(f.key) && f.list)
+    .flatMap((f) => idsOf(draft.attrs[f.key]).map((id) => (vocab[f.list!] as Term[]).find((t) => t.id === id)?.name ?? ''))
+    .map((n) => typedElsewhere(n, draft.categoryId, vocab))
+    .find(Boolean);
+  const away = chosenKind ?? namedElsewhere(draft.name, draft.categoryId, vocab);
+
+  /** Moves the item there and picks its type. The same word chosen here goes, so it isn't left behind. */
+  function moveTo(e: Elsewhere) {
+    const same = e.name.toLowerCase();
+    const attrs = Object.fromEntries(
+      Object.entries(draft.attrs).filter(([k, v]) => {
+        const list = fieldByKey.get(k)?.list;
+        return !(KIND_FIELDS.has(k) && list && idsOf(v).some((id) => (vocab[list] as Term[]).find((t) => t.id === id)?.name.toLowerCase() === same));
+      }),
+    );
+    if (e.type) attrs[e.type.field] = e.type.id;
+    set({ categoryId: e.categoryId, attrs });
+  }
+
   return (
     <>
       <Field label="Name">
@@ -133,6 +155,7 @@ export function ProductFields({
           ))}
         </div>
       </fieldset>
+      {away && <ElsewhereNote e={away} onSwitch={() => moveTo(away)} />}
 
       {fields.map((f) => (
         <FieldControl
@@ -140,6 +163,7 @@ export function ProductFields({
           field={f}
           draft={draft}
           setAttr={setAttr}
+          onMove={moveTo}
           onAdd={f.list ? add(f.list, { category: draft.categoryId ?? undefined }) : undefined}
         />
       ))}
@@ -202,16 +226,46 @@ export function ProductFields({
   );
 }
 
+/** "Tree Topper is under Decorative Accessories." One tap switches; ignoring it changes nothing. */
+function ElsewhereNote({ e, onSwitch }: { e: Elsewhere; onSwitch: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  // It can appear below the fold of the sheet while she types: bring it into view.
+  // (Braces matter: some browsers return a promise here, which an effect must not return.)
+  useEffect(() => {
+    void box.current?.scrollIntoView({ block: 'nearest' });
+  }, []);
+  return (
+    <div className="notice" role="status" ref={box}>
+      <p style={{ margin: 0 }}>
+        {e.type ? (
+          <>
+            <strong>{e.name}</strong> is under {e.category}.
+          </>
+        ) : (
+          <>
+            <strong>{e.name}</strong> is its own category.
+          </>
+        )}
+      </p>
+      <button type="button" className="btn btn--small" style={{ marginTop: '0.5rem' }} onClick={onSwitch}>
+        Switch to {e.category}
+      </button>
+    </div>
+  );
+}
+
 function FieldControl({
   field,
   draft,
   setAttr,
   onAdd,
+  onMove,
 }: {
   field: FieldDef;
   draft: ProductDraft;
   setAttr: (key: string, v: AttrValue) => void;
   onAdd?: (name: string) => Promise<Term>;
+  onMove: (e: Elsewhere) => void;
 }) {
   const { vocab } = useInventory();
   const v = draft.attrs[field.key];
@@ -253,6 +307,10 @@ function FieldControl({
       options={options}
       value={value}
       onAdd={onAdd}
+      note={(text) => {
+        const e = KIND_FIELDS.has(field.key) ? typedElsewhere(text, draft.categoryId, vocab, options) : null;
+        return e && <ElsewhereNote e={e} onSwitch={() => onMove(e)} />;
+      }}
       onChange={(next) => {
         if (field.key === 'embellishments') {
           // None clears the rest; any embellishment removes None (§3).

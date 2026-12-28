@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Term } from '../domain/vocab';
 
 interface Props {
@@ -15,6 +15,8 @@ interface Props {
   suggested?: string | null;
   /** Show the find box all the time (long lists). Otherwise it opens from "+ Add". */
   searchable?: boolean;
+  /** Shown under the box for what's typed so far (e.g. it belongs in another category). */
+  note?: (text: string) => ReactNode;
 }
 
 /**
@@ -23,7 +25,7 @@ interface Props {
  * permanent text box under every list). Nothing entered is lost by opening or
  * closing it. Deactivated terms only show when already selected.
  */
-export function ChipPicker({ label, options, value, onChange, single, onAdd, disabled, suggested, searchable }: Props) {
+export function ChipPicker({ label, options, value, onChange, single, onAdd, disabled, suggested, searchable, note }: Props) {
   const [text, setText] = useState('');
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -31,6 +33,7 @@ export function ChipPicker({ label, options, value, onChange, single, onAdd, dis
   const showBox = searchable || open;
   const needle = showBox ? text.trim().toLowerCase() : '';
   const visible = options.filter((o) => (o.active || value.includes(o.id)) && (!needle || o.name.toLowerCase().includes(needle)));
+  const noted = needle && note ? note(text.trim()) : null;
   const exact = options.some((o) => o.name.toLowerCase() === needle);
 
   useEffect(() => {
@@ -96,7 +99,8 @@ export function ChipPicker({ label, options, value, onChange, single, onAdd, dis
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault();
-                void add();
+                // With a note showing (it belongs elsewhere), adding here takes a deliberate tap.
+                if (!noted) void add();
               }
               if (e.key === 'Escape' && !searchable) {
                 e.preventDefault();
@@ -117,6 +121,7 @@ export function ChipPicker({ label, options, value, onChange, single, onAdd, dis
           )}
         </div>
       )}
+      {!disabled && noted}
     </fieldset>
   );
 }

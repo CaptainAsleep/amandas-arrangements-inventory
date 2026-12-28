@@ -189,6 +189,19 @@ export function locationName(l: Pick<Location, 'kind' | 'code' | 'label'>): stri
 
 export const PHOTO_REMINDER_CHANGES = 5;
 
+const FRESH_PHOTO_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * The photo was just taken (or confirmed) and nothing has gone in or out
+ * since. Setting the fullness now describes what the photo already shows, so
+ * it isn't a reason to ask for another one (Michael, Dec 28).
+ */
+export function photoIsFresh(l: Pick<Location, 'photo' | 'photoConfirmedAt' | 'changesSincePhoto'>, now = Date.now()): boolean {
+  if (!l.photo || (l.changesSincePhoto ?? 0) > 0) return false;
+  const seen = Math.max(Date.parse(l.photo.takenAt) || 0, Date.parse(l.photoConfirmedAt ?? '') || 0);
+  return now - seen < FRESH_PHOTO_MS;
+}
+
 /**
  * R11a: when Amanda closes a tote, suggest refreshing its photo after a
  * substantial change since the last photo or confirmation: fullness moved a

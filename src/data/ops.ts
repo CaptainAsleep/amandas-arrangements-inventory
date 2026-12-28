@@ -175,8 +175,8 @@ export async function updateLocation(db: Firestore, id: string, patch: Partial<O
   await updateDoc(doc(db, 'locations', id), { ...patch, updatedAt: serverTimestamp() });
 }
 
-export async function setFullness(db: Firestore, id: string, fullness: Fullness): Promise<void> {
-  await updateLocation(db, id, { fullness });
+export async function setFullness(db: Firestore, id: string, fullness: Fullness, opts: { photoShowsIt?: boolean } = {}): Promise<void> {
+  await updateLocation(db, id, { fullness, ...(opts.photoShowsIt ? { photoFullness: fullness } : {}) });
 }
 
 /**

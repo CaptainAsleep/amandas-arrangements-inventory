@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useInventory } from '../data/InventoryProvider';
-import { fullnessLabel, locationName, normalizeToteCode, photoReminderReason, placePath, summarizeArrangement, toteCodeProblem, type Location } from '../data/model';
+import { fullnessLabel, locationName, normalizeToteCode, photoIsFresh, photoReminderReason, placePath, summarizeArrangement, toteCodeProblem, type Location } from '../data/model';
 import { StoredImage } from '../media/StoredImage';
 import { closeTote, openTote } from '../data/openTotes';
 import { confirmTotePhoto, setFullness, updateLocation } from '../data/ops';
@@ -63,7 +63,8 @@ function LocationView({ loc }: { loc: Location }) {
   }
 
   function finish() {
-    const reason = photoReminderReason(loc);
+    // A photo still uploading was only just taken: nothing to ask.
+    const reason = localPhoto ? null : photoReminderReason(loc);
     if (reason && canEdit) setClosing(true);
     else leave();
   }
@@ -156,7 +157,7 @@ function LocationView({ loc }: { loc: Location }) {
           </div>
           <div>
             <Field label={`How full · ${fullnessLabel(loc.fullness, pieces)}`}>
-              <FullnessControl value={loc.fullness} disabled={!canEdit} onChange={(f) => db && void setFullness(db, loc.id, f)} />
+              <FullnessControl value={loc.fullness} disabled={!canEdit} onChange={(f) => db && void setFullness(db, loc.id, f, { photoShowsIt: Boolean(localPhoto) || photoIsFresh(loc) })} />
             </Field>
             {pg && <p className="muted" style={{ marginBottom: 0 }}>Packing group: {pg}</p>}
             {contents}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergedFieldValue, missingForComplete, nextToteCode, normalizeToteCode, photoReminderReason, placeDescendants, placePath, provenanceLines, toteCodeProblem } from '../src/data/model';
+import { mergedFieldValue, missingForComplete, nextToteCode, normalizeToteCode, photoIsFresh, photoReminderReason, placeDescendants, placePath, provenanceLines, toteCodeProblem } from '../src/data/model';
 
 describe('places', () => {
   const places = [
@@ -34,6 +34,16 @@ describe('photo reminder (R11a)', () => {
   });
   it('stays quiet for small changes', () => {
     expect(photoReminderReason({ photo, fullness: 5, photoFullness: 5, changesSincePhoto: 2 })).toBeNull();
+  });
+  it('a photo just taken, with nothing added or removed since, is fresh; an old one or a changed tote is not (Dec 28)', () => {
+    const now = Date.parse('2026-12-28T20:00:00Z');
+    const taken = { id: 'x', takenAt: '2026-12-28T19:50:00Z' } as never;
+    expect(photoIsFresh({ photo: taken, changesSincePhoto: 0 }, now)).toBe(true);
+    expect(photoIsFresh({ photo: taken, changesSincePhoto: 1 }, now)).toBe(false);
+    const old = { id: 'x', takenAt: '2026-12-20T19:50:00Z' } as never;
+    expect(photoIsFresh({ photo: old, changesSincePhoto: 0 }, now)).toBe(false);
+    expect(photoIsFresh({ photo: old, photoConfirmedAt: '2026-12-28T19:55:00Z', changesSincePhoto: 0 }, now)).toBe(true);
+    expect(photoIsFresh({ changesSincePhoto: 0 }, now)).toBe(false);
   });
   it('asks for a first photo', () => {
     expect(photoReminderReason({ fullness: 2 })).toMatch(/no photo/);
