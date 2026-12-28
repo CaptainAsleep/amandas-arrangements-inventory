@@ -100,7 +100,7 @@ export interface CatalogTask {
   units: number;
   recorded: number;
   remaining: number;
-  /** Total actually paid for the lines (whole-line tasks; a split shows its pool). Null if any amount is unknown. */
+  /** Total actually paid for the lines; for a split portion, its own pieces. Null if unknown (or a portion's share isn't exact). */
   paidCents: number | null;
   /** Regular retail value, when the receipt prints regular prices. */
   regularCents: number | null;
@@ -174,8 +174,39 @@ function wholeLineTask(id: string, kind: TaskKind, lines: ReceiptLine[], stored:
   };
 }
 
+/**
+ * Which items each split portion's pieces went to, from the purchase records
+ * (each one names the portion it was placed through). A split receipt line is
+ * several different items, and the line itself only knows all of them together
+ * (Michael, Dec 28), so a portion's item is always read from here. Records
+ * taken back (0 units) don't count.
+ */
+export function portionProducts(lots: { taskId?: string | null; productId: string; units: number }[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const l of lots) {
+    if (!l.taskId || l.units <= 0) continue;
+    const ids = out.get(l.taskId) ?? [];
+    if (!ids.includes(l.productId)) out.set(l.taskId, [...ids, l.productId]);
+  }
+  return out;
+}
+
+/** What a portion's pieces cost, when every line it draws from has the same exact price per piece. */
+function portionShare(pool: ReceiptLine[], units: number, amount: (l: ReceiptLine) => number | null): number | null {
+  const each = pool.map((l) => {
+    const cents = amount(l);
+    return cents === null || l.expectedUnits <= 0 ? null : cents / l.expectedUnits;
+  });
+  const first = each[0] ?? null;
+  if (first === null || each.some((c) => c !== first)) return null;
+  const cents = first * units;
+  return Math.abs(cents - Math.round(cents)) < 1e-6 ? Math.round(cents) : null;
+}
+
 export interface BuildOptions {
   store: StoreSetting;
+  /** Each split portion's own items (see portionProducts). */
+  portionItems?: Map<string, string[]>;
   /** Item numbers Amanda separated back into lines on this receipt. */
   autoOff?: string[];
 }
@@ -228,6 +259,10 @@ export function buildTasks(lines: ReceiptLine[], stored: StoredTask[], opts: Bui
         units,
         recorded,
         remaining,
+        // Its own item and money, never its siblings'.
+        productIds: opts.portionItems?.get(p.id) ?? [],
+        paidCents: portionShare(pool, units, lineTotal),
+        regularCents: portionShare(pool, units, (l) => (l.regularPriceCents === null ? null : l.regularPriceCents * l.purchaseQty)),
         state: remaining === 0 && units > 0 ? 'resolved' : recorded > 0 ? 'partial' : 'pending',
         siblings: portions.length,
         splitStale: portionsLeft !== poolLeft,

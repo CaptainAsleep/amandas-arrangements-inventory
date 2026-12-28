@@ -274,7 +274,7 @@ function Printed({ task, onUse }: { task: CatalogTask; onUse?: () => void }) {
   return (
     <div className="printed">
       <span className="printed__label">
-        {task.kind === 'split' ? `Part of a split${task.label ? ` · ${task.label}` : ''}` : task.kind === 'auto' ? 'Combined from the receipt' : 'Combined by you'}
+        {task.kind === 'split' ? 'On the receipt' : task.kind === 'auto' ? 'Combined from the receipt' : 'Combined by you'}
       </span>
       <span className="printed__text">
         {task.description || '(no description)'}
@@ -330,9 +330,13 @@ export function skuOf(task: CatalogTask): string {
 export function taskMeta(task: CatalogTask): string {
   const parts: string[] = [];
   if (task.kind === 'split') {
-    parts.push(`${task.units} of ${task.lines.reduce((n, l) => n + l.expectedUnits, 0)} pieces`);
-  } else parts.push(plural(task.units, 'piece'));
-  if (task.kind !== 'split') {
+    // Its own item, with its own count and money; the shared receipt line is only where it came from.
+    parts.push(plural(task.units, 'piece'));
+    if (task.paidCents !== null) parts.push(`${formatMoney(task.paidCents)} paid`);
+    if (task.regularCents !== null && task.regularCents !== task.paidCents) parts.push(`${formatMoney(task.regularCents)} regular retail`);
+    parts.push(`split from ${task.lines.reduce((n, l) => n + l.expectedUnits, 0)}`);
+  } else {
+    parts.push(plural(task.units, 'piece'));
     if (task.paidCents !== null) parts.push(`${formatMoney(task.paidCents)} total paid`);
     if (task.regularCents !== null && task.regularCents !== task.paidCents) parts.push(`${formatMoney(task.regularCents)} regular retail`);
   }
@@ -539,8 +543,8 @@ function LinkedItems({ ids }: { ids: string[] }) {
 }
 
 export function taskTitle(task: CatalogTask, productName?: string): string {
-  const base = productName ?? (task.description || 'Line');
-  return task.label ? `${base} · ${task.label}` : base;
+  // Before it has an item, a split part goes by the note she gave it ("Teal").
+  return productName ?? (task.label || task.description || 'Line');
 }
 
 // ---------- split a task into different items (§8) ----------

@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { collection, collectionGroup, doc, onSnapshot } from 'firebase/firestore';
+import { collection, collectionGroup, doc, onSnapshot, query, where } from 'firebase/firestore';
 import type { Firestore } from 'firebase/firestore';
 import type { ReceiptLine } from '../../domain/receipts';
 import type { ReceiptDoc } from '../../data/receiptOps';
-import type { StoreSetting, StoredTask } from '../../domain/tasks';
+import { portionProducts, type StoreSetting, type StoredTask } from '../../domain/tasks';
 
 export function useReceipts(db: Firestore | null) {
   const [rows, setRows] = useState<ReceiptDoc[] | null>(null);
@@ -71,6 +71,20 @@ export function useStoredTasks(db: Firestore | null, id: string | undefined) {
     );
   }, [db, id]);
   return tasks;
+}
+
+/** The item each split portion's pieces went to, live from the receipt's purchase records. */
+export function usePortionItems(db: Firestore | null, id: string | undefined) {
+  const [items, setItems] = useState<Map<string, string[]>>(new Map());
+  useEffect(() => {
+    if (!db || !id) return;
+    return onSnapshot(
+      query(collection(db, 'acquisitions'), where('receiptId', '==', id)),
+      (s) => setItems(portionProducts(s.docs.map((d) => d.data() as { taskId?: string | null; productId: string; units: number }))),
+      () => undefined,
+    );
+  }, [db, id]);
+  return items;
 }
 
 /** What each store's printed item numbers mean (settings/stores; brief §6). */

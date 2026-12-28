@@ -19,7 +19,7 @@ import {
   undoTask,
 } from '../src/data/taskOps';
 import { addStock, createProduct } from '../src/domain/stock';
-import { buildTasks, storeSetting, type CatalogTask, type StoreSetting, type StoredTask } from '../src/domain/tasks';
+import { buildTasks, portionProducts, storeSetting, type CatalogTask, type StoreSetting, type StoredTask } from '../src/domain/tasks';
 import { summarize, type ReceiptLine } from '../src/domain/receipts';
 import { holdingId } from '../src/domain/types';
 
@@ -56,7 +56,9 @@ async function stored(rid: string): Promise<StoredTask[]> {
 }
 async function tasksOf(rid: string, store: StoreSetting): Promise<CatalogTask[]> {
   const r = await receipt(rid);
-  return buildTasks(await allLines(rid), await stored(rid), { store, autoOff: r.autoOff }).tasks;
+  const lots = await getDocs(query(collection(db, 'acquisitions'), where('receiptId', '==', rid)));
+  const portionItems = portionProducts(lots.docs.map((d) => d.data() as { taskId?: string; productId: string; units: number }));
+  return buildTasks(await allLines(rid), await stored(rid), { store, autoOff: r.autoOff, portionItems }).tasks;
 }
 async function owned(p: string): Promise<number> {
   return (await getDoc(doc(db, 'products', p))).get('ownedQty') as number;
@@ -297,6 +299,49 @@ describe('acceptance 9 and 11: splitting one line into different products', () =
     expect(parts).toHaveLength(4);
     await separateTask(db, await receipt(rid), parts[0]!, await stored(rid));
     expect(await tasksOf(rid, hl)).toMatchObject([{ kind: 'line', units: 4 }]);
+  });
+});
+
+describe('each part of a split is its own item (Michael, Dec 28)', () => {
+  it('14 at $1.60 split 7 / 5 / 2: each part shows only its own item, count and cost; the line stays as printed', async () => {
+    const rid = await createReceipt(db, { retailer: 'Hobby Lobby', date: '2026-12-20' });
+    await addLines(db, rid, [
+      read({ itemNumber: '104000000', description: 'Christmas', purchaseQty: 14, actualPriceCents: 160, regularPriceCents: 799, lineTotalCents: 2240 }),
+    ]);
+    const hl = storeSetting('Hobby Lobby', {});
+    await splitTask(db, rid, (await tasksOf(rid, hl))[0]!, [{ units: 7, label: 'Rose gold' }, { units: 5, label: 'Teal' }, { units: 2 }]);
+    await setDoc(doc(db, 'locations', 'tote-009'), { kind: 'tote', code: '009', label: '', status: 'active' });
+    // Nothing placed yet: no part borrows an item.
+    expect((await tasksOf(rid, hl)).map((t) => t.productIds)).toEqual([[], [], []]);
+
+    const rose = await createProduct(db, { name: 'Pale rose gold posable poinsettia' });
+    const teal = await createProduct(db, { name: 'Pale teal posable poinsettia' });
+    const fern = await createProduct(db, { name: 'White snow fern' });
+    const place = async (i: number, p: string) => {
+      const t = (await tasksOf(rid, hl))[i]!;
+      await placeFromTask(db, amanda, await receipt(rid), t, p, [{ locationId: 'tote-009', qty: t.remaining, status: 'available' }]);
+    };
+    await place(0, rose);
+    // One part cataloged: the others still wait for their own item.
+    expect((await tasksOf(rid, hl)).map((t) => t.productIds)).toEqual([[rose], [], []]);
+    await place(1, teal);
+    // The fern was already counted in a tote, then linked to this receipt.
+    await addStock(db, amanda, { productId: fern, locationId: 'tote-009', qty: 2, status: 'available', acquisition: { source: 'unknown', cost: { state: 'unknown' } } });
+    await matchTaskToStock(db, amanda, await receipt(rid), (await tasksOf(rid, hl))[2]!, fern, 2);
+
+    const done = await tasksOf(rid, hl);
+    expect(done.map((t) => [t.productIds, t.units, t.recorded, t.paidCents, t.regularCents])).toEqual([
+      [[rose], 7, 7, 1120, 5593],
+      [[teal], 5, 5, 800, 3995],
+      [[fern], 2, 2, 320, 1598],
+    ]);
+    const lines = await allLines(rid);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ description: 'Christmas', purchaseQty: 14, actualPriceCents: 160, lineTotalCents: 2240, recordedUnits: 14 });
+
+    // Taking one part back empties that part only.
+    await undoTask(db, amanda, rid, done[1]!);
+    expect((await tasksOf(rid, hl)).map((t) => t.productIds)).toEqual([[rose], [], [fern]]);
   });
 });
 

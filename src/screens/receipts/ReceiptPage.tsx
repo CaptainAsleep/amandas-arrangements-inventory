@@ -32,7 +32,7 @@ import { LineEditSheet, skuOf, TaskLines, taskMeta, TaskSheet, taskTitle } from 
 import { ReadPageSheet, type AddedPage } from './ReadPageSheet';
 import { OverlapSheet, StoreSheet } from './ReviewSheets';
 import { readerStatus } from '../../media/readReceipt';
-import { useReceipt, useStoredTasks, useStoreSettings } from './useReceipt';
+import { usePortionItems, useReceipt, useStoredTasks, useStoreSettings } from './useReceipt';
 
 export function ReceiptPage() {
   const { id } = useParams();
@@ -53,6 +53,7 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
   const { canEdit } = useAuth();
   const { queue, summary: uploads } = useUploads();
   const stored = useStoredTasks(db, r.id);
+  const portionItems = usePortionItems(db, r.id);
   const stores = useStoreSettings(db);
   const store = storeSetting(r.retailer, stores);
   const [editing, setEditing] = useState(false);
@@ -76,7 +77,7 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
   const canRead = readerStatus() !== 'off';
   const s = summarize(r, lines);
 
-  const { tasks, conflicts } = useMemo(() => buildTasks(lines, stored, { store, autoOff: r.autoOff }), [lines, stored, store, r.autoOff]);
+  const { tasks, conflicts } = useMemo(() => buildTasks(lines, stored, { store, autoOff: r.autoOff, portionItems }), [lines, stored, store, r.autoOff, portionItems]);
   const counts = checklistCounts(tasks, lines);
   const rec = reconcile(r, lines);
 
@@ -350,6 +351,9 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
               // The names she gave lead here too, not just the printed "CHRISTMAS" (Michael, Dec 20).
               const ids = [...new Set([...(l.productIds ?? []), ...(l.productId ? [l.productId] : [])])];
               const linked = ids.map((id) => productById.get(id)).filter((p) => p !== undefined);
+              // A split line is several items: it stays as printed, and names them all rather than leading with one (Dec 28).
+              const parts = t?.kind === 'split' ? tasks.filter((x) => x.lines.some((y) => y.id === l.id)) : null;
+              const lead = parts ? undefined : linked[0];
               return (
                 <li
                   key={l.id}
@@ -367,13 +371,13 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
                     disabled={!canEdit && !l.overlap}
                   >
                     <span className="row__title">
-                      {linked[0]?.photo?.thumb && <StoredImage path={linked[0].photo.thumb} alt="" className="line__thumb" />}
-                      <span className="muted">{l.seq}.</span> {linked.length ? linked[0]!.name : l.description || 'Line'}
-                      {linked.length > 1 ? <span className="muted"> + {linked.length - 1} more</span> : null}
+                      {lead?.photo?.thumb && <StoredImage path={lead.photo.thumb} alt="" className="line__thumb" />}
+                      <span className="muted">{l.seq}.</span> {lead ? lead.name : l.description || 'Line'}
+                      {lead && linked.length > 1 ? <span className="muted"> + {linked.length - 1} more</span> : null}
                     </span>
                     <span className="card__meta">
-                      {linked.length ? <span className="line__printed">{l.description}</span> : null}
-                      {linked.length ? ' · ' : ''}
+                      {lead ? <span className="line__printed">{l.description}</span> : null}
+                      {lead ? ' · ' : ''}
                       {l.itemNumber ? `#${l.itemNumber} · ` : ''}
                       {l.purchaseQty} × {formatMoney(l.actualPriceCents)}
                       {l.regularPriceCents ? ` (reg. ${formatMoney(l.regularPriceCents)})` : ''} = {formatMoney(lineTotal(l))}
@@ -382,10 +386,16 @@ function ReceiptView({ r, lines }: { r: ReceiptDoc; lines: ReceiptLine[] }) {
                       {!l.excluded && l.overlap?.state === 'review' ? ' · repeat or second purchase?' : ''}
                       {!l.excluded && l.overlap?.state === 'keepBoth' ? ' · kept as a separate purchase' : ''}
                     </span>
+                    {parts && (
+                      <span className="card__meta">
+                        Split into {parts.length} items:{' '}
+                        {parts.map((x) => `${x.units} ${taskTitle(x, x.productIds.length ? productById.get(x.productIds[0]!)?.name : undefined)}`).join(', ')}
+                      </span>
+                    )}
                   </button>
                   {canEdit && t && !l.excluded && (
-                    <button type="button" className="text-btn line__open-task" onClick={() => setOpenTask(t.id)}>
-                      Catalog ›
+                    <button type="button" className="text-btn line__open-task" onClick={() => (parts ? setView('tasks') : setOpenTask(t.id))}>
+                      {parts ? 'See items ›' : 'Catalog ›'}
                     </button>
                   )}
                   <span className="line__state line__state--quiet">
@@ -557,11 +567,14 @@ function TaskRow({
           {productName && t.productIds.length > 1 ? <span className="muted"> + {t.productIds.length - 1} more</span> : null}
           {t.kind === 'auto' && <span className="tag tag--quiet">Combined</span>}
           {t.kind === 'combine' && <span className="tag tag--quiet">Combined by you</span>}
-          {t.kind === 'split' && <span className="tag tag--quiet">Split</span>}
         </span>
         <span className="card__meta">
-          {productName ? <span className="line__printed">{t.description}</span> : null}
-          {productName ? ' · ' : ''}
+          {t.description && taskTitle(t, productName) !== t.description ? (
+            <>
+              <span className="line__printed">{t.description}</span>
+              {' · '}
+            </>
+          ) : null}
           {t.kind === 'line' ? (
             <>
               {line.itemNumber ? `#${line.itemNumber} · ` : ''}
