@@ -1080,10 +1080,18 @@ a.btn {
   color: var(--gold-deep);
   text-decoration: none;
   min-height: 32px;
+  max-width: 100%;
 }
-.page-header__back span {
+.page-header__back span[aria-hidden] {
   font-size: 1.2rem;
   letter-spacing: 0;
+}
+/* Named after the page it returns to, so a long item name is cut short. */
+.page-header__back-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .page-header__row {
   display: flex;

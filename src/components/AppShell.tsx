@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigationType } from 'react-router-dom';
 import { rememberRoute } from '../lib/resume';
+import { trail } from '../lib/trail';
 import { useAuth } from '../lib/auth';
 import { appEnv } from '../lib/env';
 import { Icon, type IconName } from './Icon';
@@ -19,6 +20,13 @@ export function AppShell() {
   const { state, signOut } = useAuth();
   const member = state.status === 'member' ? state.member : null;
   const location = useLocation();
+  const action = useNavigationType();
+  // Recorded while rendering so the page's own back link already sees it. Repeats are harmless.
+  // "/" only forwards to the last page, so it is never somewhere to go back to.
+  if (location.pathname !== '/') {
+    const idx = (window.history.state as { idx?: number } | null)?.idx ?? null;
+    trail.record({ key: location.key, path: location.pathname + location.search, idx, action });
+  }
   useEffect(() => rememberRoute(location.pathname), [location.pathname]);
 
   return (
