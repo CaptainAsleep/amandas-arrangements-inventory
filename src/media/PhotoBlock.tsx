@@ -1,16 +1,19 @@
 import { useRef, useState } from 'react';
 import { Icon } from '../components/Icon';
 import { processImage, type ProcessedImage } from './process';
+import { PhotoViewer } from './PhotoViewer';
 import { StoredImage } from './StoredImage';
 
 /**
  * A record's reference photo with one quiet "Change photo" control on the
  * image. The input has no camera-only setting, so iPhone offers its own menu
  * (Take Photo / Photo Library / Choose File): one button, every option.
+ * Tapping the photo itself opens it full screen (Amanda, Dec 30).
  * Cataloging flows keep the direct camera button for speed.
  */
 export function PhotoBlock({
   path,
+  original,
   localUrl,
   alt,
   canEdit,
@@ -21,6 +24,8 @@ export function PhotoBlock({
   multiple,
 }: {
   path?: string | null;
+  /** The untouched photo, for the full-screen view. */
+  original?: string | null;
   localUrl?: string | null;
   alt: string;
   canEdit: boolean;
@@ -33,6 +38,7 @@ export function PhotoBlock({
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
+  const [viewing, setViewing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const has = Boolean(path || localUrl);
 
@@ -53,7 +59,9 @@ export function PhotoBlock({
   return (
     <figure className="photo-block">
       {has ? (
-        <StoredImage className="photo-block__img" path={path} localUrl={localUrl} alt={alt} />
+        <button type="button" className="photo-block__open" onClick={() => setViewing(true)} aria-label={`See ${alt} full size`}>
+          <StoredImage className="photo-block__img" path={path} localUrl={localUrl} alt={alt} />
+        </button>
       ) : canEdit ? (
         <button type="button" className="photo-block__empty" onClick={() => input.current?.click()} disabled={busy}>
           <Icon name="camera" size={34} />
@@ -72,6 +80,7 @@ export function PhotoBlock({
       )}
       {caption && has && <figcaption>{caption}</figcaption>}
       {error && <p className="form-error">{error}</p>}
+      {viewing && has && <PhotoViewer preview={path} original={original} localUrl={localUrl} alt={alt} onClose={() => setViewing(false)} />}
       <input ref={input} type="file" accept="image/*" multiple={multiple} hidden onChange={(e) => void handle(e.target.files)} />
     </figure>
   );

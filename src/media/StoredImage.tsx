@@ -5,7 +5,7 @@ import { Icon } from '../components/Icon';
 
 const urlCache = new Map<string, Promise<string>>();
 
-function urlFor(path: string): Promise<string> {
+export function urlFor(path: string): Promise<string> {
   const fb = getFirebase();
   if (!fb) return Promise.reject(new Error('Not connected'));
   let p = urlCache.get(path);

@@ -158,6 +158,7 @@ function ArrangementView({ a }: { a: Location }) {
         <div className="detail__side">
           <PhotoBlock
             path={a.photo?.preview}
+            original={a.photo?.original}
             localUrl={localPhoto}
             alt={`Photo of ${a.label}`}
             canEdit={canEdit}

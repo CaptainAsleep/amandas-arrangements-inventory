@@ -150,6 +150,7 @@ function LocationView({ loc }: { loc: Location }) {
           <div className="detail__side">
             <PhotoBlock
               path={loc.photo?.preview}
+              original={loc.photo?.original}
               localUrl={localPhoto}
               alt={`Photo of ${locationName(loc)}`}
               canEdit={canEdit}

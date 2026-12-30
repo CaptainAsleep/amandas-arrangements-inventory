@@ -1151,6 +1151,16 @@ a.btn {
   font: inherit;
   cursor: pointer;
 }
+.photo-block__open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  cursor: zoom-in;
+  touch-action: manipulation;
+}
 div.photo-block__empty {
   cursor: default;
   color: var(--ink-soft);
@@ -1891,6 +1901,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
   background: #14110e;
   color: #f6f1e7;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
@@ -1954,6 +1965,27 @@ input[type='date']::-webkit-calendar-picker-indicator {
 .viewer__stage--full img {
   max-width: none;
   max-height: none;
+}
+.viewer--photo .viewer__bar {
+  flex-wrap: nowrap;
+}
+.viewer--photo .viewer__btn {
+  flex: none;
+}
+.viewer--photo .viewer__count {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.viewer--photo .viewer__stage:not(.viewer__stage--full) {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.viewer--photo .viewer__stage img {
+  cursor: zoom-in;
+}
+.viewer--photo .viewer__stage--full img {
+  cursor: zoom-out;
 }
 .viewer__loading,
 .viewer__pdf {

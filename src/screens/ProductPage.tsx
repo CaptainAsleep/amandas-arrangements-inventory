@@ -119,6 +119,7 @@ function ProductView({ p }: { p: Product }) {
         <div className="detail__side">
           <PhotoBlock
             path={p.photo?.preview}
+            original={p.photo?.original}
             localUrl={localPhoto}
             alt={p.name}
             canEdit={canEdit && !!queue}
