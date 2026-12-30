@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useInventory } from '../../data/InventoryProvider';
 import { locationName, type Location } from '../../data/model';
 import { addVocabTerm, createArrangement, updateLocation } from '../../data/ops';
 import type { ArrangementWithin } from '../../domain/stock';
 import { useAuth } from '../../lib/auth';
+import { BlobPreview } from '../../media/BlobPreview';
 import { CaptureButton } from '../../media/CaptureButton';
 import type { ProcessedImage } from '../../media/process';
 import { useUploads } from '../../media/UploadsProvider';
@@ -47,12 +48,6 @@ export function WithinSelect({ value, onChange, id }: { value: string; onChange:
       {group('Totes', totes)}
     </select>
   );
-}
-
-function Preview({ blob }: { blob: Blob }) {
-  const [url] = useState(() => URL.createObjectURL(blob));
-  useEffect(() => () => URL.revokeObjectURL(url), [url]);
-  return <img className="hero-photo" src={url} alt="New arrangement" style={{ maxHeight: 200 }} />;
 }
 
 /**
@@ -133,7 +128,7 @@ export function ArrangementSheet({
         </Field>
       )}
       <div>
-        {photo?.preview && <Preview blob={photo.preview} />}
+        {photo?.preview && <BlobPreview blob={photo.preview} alt="New arrangement" maxHeight={200} />}
         <CaptureButton label={photo ? 'Retake photo' : editing ? 'Add or replace photo' : 'Photo (optional)'} onCaptured={(img) => setPhoto(img)} />
       </div>
       <ChipPicker

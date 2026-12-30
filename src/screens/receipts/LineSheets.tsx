@@ -10,6 +10,7 @@ import { plural } from '../../lib/format';
 import { createProduct, newOpId, UndoBlocked } from '../../domain/stock';
 import { STATUSES, STATUS_LABELS, isArrangementId, type Status } from '../../domain/types';
 import { useActor, useAuth } from '../../lib/auth';
+import { BlobPreview } from '../../media/BlobPreview';
 import { CaptureButton } from '../../media/CaptureButton';
 import { useUploads } from '../../media/UploadsProvider';
 import type { ProcessedImage } from '../../media/process';
@@ -808,7 +809,7 @@ function PlaceSheet({
       {naming && (
         <>
           <p className="step-label">Step 1 of 2 · The item</p>
-          {photo?.preview && <PreviewImg blob={photo.preview} />}
+          {photo?.preview && <BlobPreview blob={photo.preview} alt="New item" maxHeight={220} />}
           <CaptureButton label={photo ? 'Retake photo' : 'Take photo'} onCaptured={(img) => setPhoto(img)} />
           <ProductFields
             draft={draft}
@@ -1042,12 +1043,6 @@ function titleCase(s: string): string {
   const t = s.trim();
   if (!t || t !== t.toUpperCase()) return t;
   return t.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
-function PreviewImg({ blob }: { blob: Blob }) {
-  const [url] = useState(() => URL.createObjectURL(blob));
-  useEffect(() => () => URL.revokeObjectURL(url), [url]);
-  return <img className="hero-photo" src={url} alt="New item" style={{ maxHeight: 220 }} />;
 }
 
 // ---------- undo what a task placed or matched ----------
