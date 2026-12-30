@@ -90,12 +90,15 @@ export function LocationSelect({
   exclude,
   id,
   allowCreate,
+  containersOnly,
 }: {
   value: string;
   onChange: (id: string) => void;
   exclude?: string;
   id?: string;
   allowCreate?: boolean;
+  /** Only totes and places: what a whole tote's contents can move into. */
+  containersOnly?: boolean;
 }) {
   const { db, locations, locationById } = useInventory();
   const { canEdit } = useAuth();
@@ -106,8 +109,8 @@ export function LocationSelect({
   const active = locations.filter((l) => l.status === 'active' && l.id !== exclude);
   const totes = active.filter((l) => l.kind === 'tote').sort((a, b) => a.code.localeCompare(b.code));
   const staging = active.filter((l) => l.kind === 'staging').sort((a, b) => a.label.localeCompare(b.label));
-  const clients = active.filter((l) => l.kind === 'client');
-  const arrangements = active.filter((l) => l.kind === 'arrangement').sort((a, b) => a.label.localeCompare(b.label));
+  const clients = active.filter((l) => l.kind === 'client' && !containersOnly);
+  const arrangements = active.filter((l) => l.kind === 'arrangement' && !containersOnly).sort((a, b) => a.label.localeCompare(b.label));
   const [arranging, setArranging] = useState(false);
   const creating = allowCreate && canEdit && db;
 
@@ -194,7 +197,7 @@ export function LocationSelect({
           <optgroup label="New">
             <option value="__tote">+ New tote</option>
             <option value="__staging">+ New place…</option>
-            <option value="__arrangement">+ New arrangement…</option>
+            {!containersOnly && <option value="__arrangement">+ New arrangement…</option>}
           </optgroup>
         )}
       </select>

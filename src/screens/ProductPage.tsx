@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { useInventory } from '../data/InventoryProvider';
-import { locationLink, missingForComplete, termName, wherePieces, type Product } from '../data/model';
+import { locationLink, missingForComplete, purchaseLines, termName, wherePieces, type Product } from '../data/model';
 import { updateProduct } from '../data/ops';
 import { STATUS_LABELS, type Acquisition, type AcquisitionSource, type Cost, type Retirement, type Status } from '../domain/types';
 import type { VocabListKey } from '../domain/vocab';
@@ -52,7 +52,7 @@ function ProductView({ p }: { p: Product }) {
   const [adding, setAdding] = useState(false);
   const [changing, setChanging] = useState<{ locationId: string; status: Status; qty: number } | null>(null);
   const [lots, setLots] = useState<Acquisition[]>([]);
-  const [redating, setRedating] = useState<Acquisition | null>(null);
+  const [redating, setRedating] = useState<{ lot: Acquisition; ids: string[] } | null>(null);
   const [retired, setRetired] = useState<Retirement[]>([]);
   const [localPhoto, setLocalPhoto] = useState<string | null>(null);
 
@@ -211,9 +211,7 @@ function ProductView({ p }: { p: Product }) {
             <h2>Purchase history</h2>
             {lots.length ? (
               <ul className="rows">
-                {[...lots]
-                  .sort((a, b) => (a.acquiredOn ?? '').localeCompare(b.acquiredOn ?? '') || a.seq - b.seq)
-                  .map((l) => (
+                {purchaseLines(lots).map(({ lot: l, ids }) => (
                     <li key={l.id} className="row row--noimg">
                       <div className="row__main">
                         {l.receiptId ? (
@@ -236,7 +234,7 @@ function ProductView({ p }: { p: Product }) {
                       </div>
                       <span className="row__qty">{l.units}</span>
                       {canEdit && l.units > 0 ? (
-                        <button className="btn btn--quiet btn--small" onClick={() => setRedating(l)}>
+                        <button className="btn btn--quiet btn--small" onClick={() => setRedating({ lot: l, ids })}>
                           {l.receiptId ? 'Date' : 'Edit'}
                         </button>
                       ) : (
@@ -278,7 +276,7 @@ function ProductView({ p }: { p: Product }) {
 
       {adding && <AddItemSheet product={p} onClose={() => setAdding(false)} />}
       {editing && <EditProductSheet p={p} onClose={() => setEditing(false)} />}
-      {redating && <RedateSheet lot={redating} onClose={() => setRedating(null)} />}
+      {redating && <RedateSheet lot={redating.lot} ids={redating.ids} onClose={() => setRedating(null)} />}
       {changing && (
         <ChangeSheet
           productId={p.id}
@@ -358,7 +356,8 @@ function EditProductSheet({ p, onClose }: { p: Product; onClose: () => void }) {
  * the receipt's date, so for those the receipt is where to change it; that
  * updates every piece from it at once.
  */
-function RedateSheet({ lot, onClose }: { lot: Acquisition; onClose: () => void }) {
+/** `ids`: every purchase record this line stands for (see purchaseLines); all are corrected together. */
+function RedateSheet({ lot, ids, onClose }: { lot: Acquisition; ids: string[]; onClose: () => void }) {
   const { db } = useInventory();
   const actor = useActor();
   const [date, setDate] = useState(lot.acquiredOn ?? '');
@@ -385,8 +384,10 @@ function RedateSheet({ lot, onClose }: { lot: Acquisition; onClose: () => void }
     setError(null);
     try {
       if (!fromReceipt && costChoice === 'paid' && !newCost) throw new Error('That price doesn’t look right.');
-      if (!fromReceipt && (costChanged || sourceChanged)) await revalueLot(db, actor, { lotId: lot.id, source, cost: newCost! });
-      if (dateChanged) await redateLots(db, actor, { lotIds: [lot.id], acquiredOn: date || null });
+      if (!fromReceipt && (costChanged || sourceChanged)) {
+        for (const lotId of ids) await revalueLot(db, actor, { lotId, source, cost: newCost! });
+      }
+      if (dateChanged) await redateLots(db, actor, { lotIds: ids, acquiredOn: date || null });
       onClose();
     } catch (e) {
       setError((e as Error).message);

@@ -6,9 +6,9 @@ const COLLECTION = { product: 'products', location: 'locations', reserve: 'reser
 
 /**
  * Uploads to Firebase Storage and points the record at the result.
- *  - products and totes keep ONE current photo (R05, R11). The replaced photo
- *    is moved to a hidden `replacedPhotos` list, never shown, kept as a
- *    safety net until a cleanup job exists.
+ *  - products and totes have ONE current photo (R05, R11). The replaced photo
+ *    is moved to a `replacedPhotos` list: a tote shows these as its layers
+ *    (Dec 29); for products they stay hidden, as a safety net.
  *  - receipts and Designer's Reserve containers keep several (R01, reserve).
  * A tote's photo also resets its "photo still matches contents" tracking (R11a).
  */

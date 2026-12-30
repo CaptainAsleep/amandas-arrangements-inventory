@@ -17,13 +17,15 @@ import { Field, FullnessControl } from '../ui/controls';
 import { PlaceSelect } from '../ui/pickers';
 import { AddItemSheet } from './AddItemSheet';
 import { Contents } from './Contents';
+import { DeleteToteSheet } from './DeleteToteSheet';
+import { TotePhotos } from './TotePhotos';
 import type { Term } from '../domain/vocab';
 
 /** A tote (/totes/:code) or a staging area (/staging/:id). */
 export function LocationPage({ kind }: { kind: 'tote' | 'staging' }) {
   const params = useParams();
   const { ready, locations } = useInventory();
-  const loc = kind === 'tote' ? locations.find((l) => l.kind === 'tote' && l.code === params.code) : locations.find((l) => l.id === params.id);
+  const loc = kind === 'tote' ? locations.find((l) => l.kind === 'tote' && l.status === 'active' && l.code === params.code) : locations.find((l) => l.id === params.id);
   if (!ready) return <p className="muted">Loading…</p>;
   if (!loc) return <p>Not found. <Link to={kind === 'tote' ? '/totes' : '/staging'}>Back</Link></p>;
   return <LocationView loc={loc} />;
@@ -42,6 +44,7 @@ function LocationView({ loc }: { loc: Location }) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(false);
   const [closing, setClosing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [tray, setTray] = useState<string[]>([]);
   const [localPhoto, setLocalPhoto] = useState<string | null>(null);
   const pieces = holdings.filter((h) => h.locationId === loc.id).reduce((n, h) => n + h.qty, 0);
@@ -153,7 +156,10 @@ function LocationView({ loc }: { loc: Location }) {
               emptyLabel="Photograph this tote"
               caption={photoCaption}
               onCaptured={(img) => capturePhoto(img)}
+              changeLabel="Add photo"
+              multiple
             />
+            <TotePhotos tote={loc} canEdit={canEdit} uploading={Boolean(localPhoto)} />
           </div>
           <div>
             <Field label={`How full · ${fullnessLabel(loc.fullness, pieces)}`}>
@@ -175,7 +181,17 @@ function LocationView({ loc }: { loc: Location }) {
       )}
 
       {adding && <AddItemSheet locationId={loc.id} onClose={() => setAdding(false)} />}
-      {editing && <EditLocationSheet loc={loc} onClose={() => setEditing(false)} />}
+      {editing && (
+        <EditLocationSheet
+          loc={loc}
+          onClose={() => setEditing(false)}
+          onDelete={() => {
+            setEditing(false);
+            setDeleting(true);
+          }}
+        />
+      )}
+      {deleting && <DeleteToteSheet tote={loc} onClose={() => setDeleting(false)} />}
       {closing && (
         <Sheet
           title="Refresh the tote photo?"
@@ -200,7 +216,7 @@ function LocationView({ loc }: { loc: Location }) {
         >
           <p style={{ margin: 0 }}>{photoReminderReason(loc)}</p>
           <CaptureButton
-            label="Retake photo"
+            label="Take a new photo"
             onCaptured={async (img) => {
               await capturePhoto(img);
               leave();
@@ -214,7 +230,7 @@ function LocationView({ loc }: { loc: Location }) {
 
 function OpenTray({ current, ids }: { current: string; ids: string[] }) {
   const { locationById } = useInventory();
-  const open = ids.map((id) => locationById.get(id)).filter((l): l is Location => !!l && l.kind === 'tote');
+  const open = ids.map((id) => locationById.get(id)).filter((l): l is Location => !!l && l.kind === 'tote' && l.status === 'active');
   if (open.length < 2) return null;
   return (
     <nav className="tray" aria-label="Open totes">
@@ -227,7 +243,7 @@ function OpenTray({ current, ids }: { current: string; ids: string[] }) {
   );
 }
 
-function EditLocationSheet({ loc, onClose }: { loc: Location; onClose: () => void }) {
+function EditLocationSheet({ loc, onClose, onDelete }: { loc: Location; onClose: () => void; onDelete: () => void }) {
   const { db, vocab, locations } = useInventory();
   const navigate = useNavigate();
   const [code, setCode] = useState(loc.code);
@@ -307,6 +323,9 @@ function EditLocationSheet({ loc, onClose }: { loc: Location; onClose: () => voi
             value={packingGroupId ? [packingGroupId] : []}
             onChange={(v) => setPackingGroupId(v[0] ?? null)}
           />
+          <button type="button" className="btn btn--danger btn--small" style={{ justifySelf: 'start', alignSelf: 'flex-start' }} onClick={onDelete}>
+            Delete this tote…
+          </button>
         </>
       )}
     </Sheet>

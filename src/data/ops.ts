@@ -7,6 +7,7 @@ import {
   addDoc,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   runTransaction,
@@ -24,7 +25,7 @@ import { SCOPED_LISTS } from '../domain/classification';
 import { ARRANGEMENT_PREFIX } from '../domain/types';
 import type { ArrangementWithin } from '../domain/stock';
 import { addTerm, reorderTerms, type PackingGroup, type Term, type Vocab, type VocabListKey } from '../domain/vocab';
-import { mergedFieldValue, nextToteCode, vocabField, type Fullness, type Location, type Place, type Product, type Reserve } from './model';
+import { mergedFieldValue, nextToteCode, totePhotos, vocabField, type Fullness, type Location, type Place, type Product, type Reserve } from './model';
 
 // ---------- word lists ----------
 
@@ -184,9 +185,9 @@ export async function setFullness(db: Firestore, id: string, fullness: Fullness,
  * into a tote marked Empty, its fullness becomes "not assessed" rather than
  * staying Empty (Amanda, Dec 15). A fullness she set herself is left alone.
  */
-export async function noteToteChange(db: Firestore, locationId: string, opts: { added?: boolean } = {}): Promise<void> {
+export async function noteToteChange(db: Firestore, locationId: string, opts: { added?: boolean; count?: number } = {}): Promise<void> {
   const ref = doc(db, 'locations', locationId);
-  const patch: Record<string, unknown> = { changesSincePhoto: increment(1) };
+  const patch: Record<string, unknown> = { changesSincePhoto: increment(opts.count ?? 1) };
   if (opts.added) {
     const snap = await getDoc(ref).catch(() => null);
     if (snap?.exists() && snap.get('kind') === 'tote' && snap.get('fullness') === 0) patch.fullness = null;
@@ -197,6 +198,49 @@ export async function noteToteChange(db: Firestore, locationId: string, opts: { 
 /** "Photo still represents contents" (R11a). */
 export async function confirmTotePhoto(db: Firestore, tote: Location): Promise<void> {
   await updateLocation(db, tote.id, { photoConfirmedAt: new Date().toISOString(), changesSincePhoto: 0, photoFullness: tote.fullness });
+}
+
+/**
+ * Takes a photo off a tote. The newest one left becomes its current photo.
+ * The files are kept, only marked removed, in case it was a slip.
+ */
+export async function removeTotePhoto(db: Firestore, toteId: string, photoId: string): Promise<void> {
+  const ref = doc(db, 'locations', toteId);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return;
+    const photo = snap.get('photo') as Location['photo'];
+    const earlier = (snap.get('replacedPhotos') ?? []) as NonNullable<Location['replacedPhotos']>;
+    if (photo?.id !== photoId) {
+      tx.update(ref, { replacedPhotos: earlier.map((p) => (p.id === photoId ? { ...p, removed: true } : p)), updatedAt: serverTimestamp() });
+      return;
+    }
+    const next = totePhotos({ replacedPhotos: earlier })[0];
+    tx.update(ref, {
+      photo: next ?? deleteField(),
+      replacedPhotos: [...earlier.filter((p) => p.id !== next?.id), { ...photo, removed: true }],
+      updatedAt: serverTimestamp(),
+    });
+  });
+}
+
+/**
+ * Deletes an empty tote (Michael, Dec 29). It is kept as a retired record so
+ * past moves still name it and its number is never handed to another tote by
+ * itself. Checked against what's saved right now, not just what's on screen.
+ */
+export async function deleteTote(db: Firestore, id: string): Promise<void> {
+  const [held, arrangements, reserves] = await Promise.all([
+    getDocs(query(collection(db, 'holdings'), where('locationId', '==', id))),
+    getDocs(query(collection(db, 'locations'), where('within.id', '==', id))),
+    getDocs(query(collection(db, 'reserves'), where('where.id', '==', id))),
+  ]);
+  const inUse =
+    held.docs.some((d) => (d.get('qty') as number) > 0) ||
+    arrangements.docs.some((d) => d.get('status') !== 'retired') ||
+    !reserves.empty;
+  if (inUse) throw new Error('There’s still something in this tote. Move it first.');
+  await updateLocation(db, id, { status: 'retired' });
 }
 
 // ---------- arrangements ----------

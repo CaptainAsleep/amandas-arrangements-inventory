@@ -41,6 +41,8 @@ export interface Location {
   /** null: not assessed yet (set when the first pieces go into an Empty tote). */
   fullness: Fullness | null;
   photo?: StoredPhoto;
+  /** Earlier photos. For a tote these are its layers as it filled; `removed` ones are no longer shown. */
+  replacedPhotos?: (StoredPhoto & { replacedAt?: string; removed?: boolean })[];
   photoConfirmedAt?: string | null;
   /** Fullness when the photo was taken or last confirmed. */
   photoFullness?: Fullness | null;
@@ -148,12 +150,53 @@ export function normalizeToteCode(raw: string): string {
   return raw.trim().toUpperCase().replace(/^TOTE\s+/, '').replace(/\s+/g, '-');
 }
 
-export function toteCodeProblem(code: string, locations: Pick<Location, 'id' | 'kind' | 'code'>[], selfId: string): string | null {
+export function toteCodeProblem(code: string, locations: (Pick<Location, 'id' | 'kind' | 'code'> & { status?: Location['status'] })[], selfId: string): string | null {
   if (!code) return 'Give the tote a name or number.';
   if (code.length > 12) return 'Keep it to 12 characters or fewer.';
   if (!/^[A-Z0-9][A-Z0-9-]*$/.test(code)) return 'Use letters, numbers and dashes only.';
-  if (locations.some((l) => l.kind === 'tote' && l.id !== selfId && l.code.toUpperCase() === code)) return `There’s already a Tote ${code}.`;
+  if (locations.some((l) => l.kind === 'tote' && l.status !== 'retired' && l.id !== selfId && l.code.toUpperCase() === code)) return `There’s already a Tote ${code}.`;
   return null;
+}
+
+/** A tote's photos, newest first: the current one, then each layer before it. */
+export function totePhotos(l: Pick<Location, 'photo' | 'replacedPhotos'>): StoredPhoto[] {
+  const byId = new Map<string, StoredPhoto>();
+  for (const p of l.replacedPhotos ?? []) if (!p.removed) byId.set(p.id, p);
+  if (l.photo) byId.delete(l.photo.id);
+  const earlier = [...byId.values()].sort((a, b) => b.takenAt.localeCompare(a.takenAt));
+  return l.photo ? [l.photo, ...earlier] : earlier;
+}
+
+/** Everything recorded in a tote, which has to go somewhere before the tote can be deleted. */
+export function toteContents(toteId: string, holdings: HoldingRow[], locations: Location[], reserves: Reserve[]) {
+  const inside = holdings.filter((h) => h.locationId === toteId && h.qty > 0);
+  return {
+    holdings: inside,
+    pieces: inside.reduce((n, h) => n + h.qty, 0),
+    arrangements: locations.filter((l) => l.kind === 'arrangement' && l.status === 'active' && l.within?.kind === 'location' && l.within.id === toteId),
+    reserves: reserves.filter((r) => r.where?.kind === 'location' && r.where.id === toteId),
+  };
+}
+
+/**
+ * Purchase history lines. Pieces entered by hand in separate steps, with
+ * nothing to tell them apart (same source, price and date), read as one
+ * purchase (Michael, Dec 29). Receipt purchases stay one line each. The
+ * records underneath are untouched; `ids` says which ones a line stands for.
+ */
+export function purchaseLines(lots: Acquisition[]): { lot: Acquisition; ids: string[] }[] {
+  const lines = new Map<string, { lot: Acquisition; ids: string[] }>();
+  for (const l of [...lots].sort((a, b) => (a.acquiredOn ?? '').localeCompare(b.acquiredOn ?? '') || a.seq - b.seq)) {
+    const byHand = l.source !== 'receipt' && !l.receiptId;
+    const key = byHand ? JSON.stringify([l.source, l.cost.state, l.cost.unitCents ?? null, l.acquiredOn ?? null, l.retailer ?? null]) : l.id;
+    const line = lines.get(key);
+    if (!line) lines.set(key, { lot: { ...l }, ids: [l.id] });
+    else {
+      line.lot.units += l.units;
+      line.ids.push(l.id);
+    }
+  }
+  return [...lines.values()];
 }
 
 const SOURCE_WORDS: Record<AcquisitionSource, string> = {

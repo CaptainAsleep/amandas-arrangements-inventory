@@ -17,6 +17,8 @@ export function PhotoBlock({
   onCaptured,
   emptyLabel = 'Add photo',
   caption,
+  changeLabel = 'Change photo',
+  multiple,
 }: {
   path?: string | null;
   localUrl?: string | null;
@@ -25,6 +27,9 @@ export function PhotoBlock({
   onCaptured: (img: ProcessedImage) => Promise<void> | void;
   emptyLabel?: string;
   caption?: string;
+  changeLabel?: string;
+  /** Several can be chosen from the library at once; each is captured in order. */
+  multiple?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -32,12 +37,11 @@ export function PhotoBlock({
   const has = Boolean(path || localUrl);
 
   async function handle(files: FileList | null) {
-    const f = files?.[0];
-    if (!f) return;
+    if (!files?.length) return;
     setBusy(true);
     setError(null);
     try {
-      await onCaptured(await processImage(f));
+      for (const f of files) await onCaptured(await processImage(f));
     } catch (e) {
       setError((e as Error).message || 'That photo couldn’t be read.');
     } finally {
@@ -63,12 +67,12 @@ export function PhotoBlock({
       )}
       {has && canEdit && (
         <button type="button" className="photo-block__change" onClick={() => input.current?.click()} disabled={busy}>
-          <Icon name="camera" size={18} /> {busy ? 'Preparing…' : 'Change photo'}
+          <Icon name="camera" size={18} /> {busy ? 'Preparing…' : changeLabel}
         </button>
       )}
       {caption && has && <figcaption>{caption}</figcaption>}
       {error && <p className="form-error">{error}</p>}
-      <input ref={input} type="file" accept="image/*" hidden onChange={(e) => void handle(e.target.files)} />
+      <input ref={input} type="file" accept="image/*" multiple={multiple} hidden onChange={(e) => void handle(e.target.files)} />
     </figure>
   );
 }
